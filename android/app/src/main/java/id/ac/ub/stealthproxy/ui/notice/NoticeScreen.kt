@@ -2,7 +2,6 @@ package id.ac.ub.stealthproxy.ui.notice
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Checkbox
@@ -58,7 +57,6 @@ import id.ac.ub.stealthproxy.ui.theme.VibrantOrange
 import id.ac.ub.stealthproxy.ui.theme.WarmAppBg
 import id.ac.ub.stealthproxy.ui.theme.WarmInk
 import id.ac.ub.stealthproxy.ui.theme.WarmMuted
-import id.ac.ub.stealthproxy.ui.theme.editorialTwoTone
 
 @Composable
 fun NoticeScreen(
@@ -93,59 +91,38 @@ fun NoticeScreen(
         ) {
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Hero Centerpiece: 168.dp mascot with two ultra-thin concentric rings
-            Box(
-                modifier = Modifier
-                    .size(224.dp)
-                    .border(1.dp, VibrantOrange.copy(alpha = 0.08f), CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(198.dp)
-                        .border(1.dp, VibrantOrange.copy(alpha = 0.18f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(174.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.80f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Image(
-                            painter = painterResource(id = R.drawable.brone_mask_head),
-                            contentDescription = "Maskot Brone",
-                            modifier = Modifier.size(168.dp),
-                            contentScale = ContentScale.Fit
-                        )
-                    }
-                }
-            }
+            Image(
+                painter = painterResource(id = R.drawable.brone_mask_head),
+                contentDescription = "Maskot Brone",
+                modifier = Modifier.size(265.dp),
+                contentScale = ContentScale.Fit
+            )
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = editorialTwoTone("Akses Brone", "Tanpa Ribet"),
-                fontSize = 28.sp,
-                lineHeight = 34.sp,
+                text = "Notice",
+                fontSize = 32.sp,
+                lineHeight = 38.sp,
                 letterSpacing = (-0.8).sp,
+                fontWeight = FontWeight.Bold,
+                color = WarmInk,
                 textAlign = TextAlign.Center
             )
 
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "Bypass portal berlapis dan koneksi VPN penuh yang memperlambat aplikasi lain.",
-                fontSize = 13.sp,
-                lineHeight = 19.sp,
-                fontWeight = FontWeight.Medium,
-                color = WarmMuted,
+                text = "Rotasi config WireGuard dari vpn.ub.ac.id wajib diperbarui setiap 30 hari.",
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color(0xFF57534E),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 10.dp)
+                modifier = Modifier.padding(horizontal = 12.dp)
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
@@ -226,7 +203,7 @@ fun NoticeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "Lanjut ke Dashboard",
+                        text = "Saya Mengerti",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = CardWhite
@@ -241,8 +218,8 @@ fun NoticeScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = "Lanjut",
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = "Saya Mengerti",
                             tint = CardWhite,
                             modifier = Modifier.size(18.dp)
                         )

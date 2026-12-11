@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,10 +23,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -72,6 +73,7 @@ import id.ac.ub.stealthproxy.ui.tutorial.SpotlightOverlay
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.ceil
 
 @Composable
 fun DashboardScreen(
@@ -139,7 +141,7 @@ fun DashboardScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Single Hero Card (Spotlight Target 1)
+                // Single Hero Card with Mascot Watermark (Spotlight Target 1)
                 EditorialHeroCard(
                     configStatus = configStatus,
                     modifier = Modifier.onGloballyPositioned { coords ->
@@ -166,36 +168,59 @@ fun DashboardScreen(
                         color = WarmInk
                     )
 
-                    Text(
-                        text = "vpn.ub.ac.id ↗",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = VibrantOrange,
+                    Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onOpenVpnPortal)
-                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                    )
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = "vpn.ub.ac.id",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = VibrantOrange
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                            contentDescription = "Buka vpn.ub.ac.id",
+                            tint = VibrantOrange,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Item Row 1 — Config WireGuard + Circular Progress Ring (Spotlight Target 2)
-                ConfigRowItem(
-                    configStatus = configStatus,
-                    onClick = onOpenConfigSheet,
-                    modifier = Modifier.onGloballyPositioned { coords ->
-                        configRect = coords.boundsInRoot()
+                // Single Grouped White Container for Config & Auto-Open
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    color = CardWhite,
+                    shadowElevation = 1.dp
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        ConfigRowItem(
+                            configStatus = configStatus,
+                            onClick = onOpenConfigSheet,
+                            modifier = Modifier.onGloballyPositioned { coords ->
+                                configRect = coords.boundsInRoot()
+                            }
+                        )
+
+                        HorizontalDivider(
+                            thickness = 1.dp,
+                            color = Color(0xFFF3ECE6),
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+
+                        AutoOpenRowItem(
+                            checked = autoOpenBrone,
+                            onCheckedChange = onAutoOpenBroneChange
+                        )
                     }
-                )
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Item Row 2 — Auto-Buka Brone Toggle
-                AutoOpenRowItem(
-                    checked = autoOpenBrone,
-                    onCheckedChange = onAutoOpenBroneChange
-                )
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
             }
@@ -242,44 +267,46 @@ private fun MinimalDashboardTopBar(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(CircleShape)
-                .background(Color.White.copy(alpha = 0.85f)),
-            contentAlignment = Alignment.Center
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Image(
                 painter = painterResource(id = R.drawable.brone_mask_head),
-                contentDescription = "Maskot Brone",
-                modifier = Modifier.size(40.dp),
+                contentDescription = "UB Stealth",
+                modifier = Modifier.size(28.dp),
                 contentScale = ContentScale.Fit
             )
-        }
 
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "UB Stealth · v1.3.0",
-                fontSize = 12.sp,
-                lineHeight = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = WarmMuted
-            )
-            Text(
-                text = "Brone Gateway",
-                fontSize = 16.sp,
-                lineHeight = 21.sp,
+                text = "UB Stealth",
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+                letterSpacing = (-0.4).sp,
                 fontWeight = FontWeight.Bold,
                 color = WarmInk
             )
+
+            Surface(
+                shape = CircleShape,
+                color = Color(0xFFEFE9E3)
+            ) {
+                Text(
+                    text = "v1.3.1",
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = WarmMuted
+                )
+            }
         }
 
         Surface(
-            modifier = Modifier.size(44.dp),
+            modifier = Modifier.size(40.dp),
             shape = CircleShape,
             color = Color.White.copy(alpha = 0.85f)
         ) {
@@ -288,7 +315,7 @@ private fun MinimalDashboardTopBar(
                     imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                     contentDescription = "Tutorial",
                     tint = WarmInk,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -304,7 +331,11 @@ private fun EditorialHeroCard(
     val days = if (hasConfig) configStatus.remainingDays.coerceIn(0, 30) else 0
     val isExpired = hasConfig && days <= 0
     val isExpiringSoon = hasConfig && days in 1..5
-    val ratio = if (hasConfig) (days / 30f).coerceIn(0f, 1f) else 0f
+    val filledBars = if (!hasConfig || days <= 0) {
+        0
+    } else {
+        ceil((days / 30f) * 5f).toInt().coerceIn(1, 5)
+    }
 
     val accentColor = when {
         !hasConfig -> VibrantOrange
@@ -328,7 +359,7 @@ private fun EditorialHeroCard(
         Column(
             modifier = Modifier.padding(22.dp)
         ) {
-            // Card Top Row: Warm Gray Shield/Key Icon + Charcoal Status Pill
+            // Card Top Row: Warm Gray Shield Icon + Charcoal Status Pill
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -365,7 +396,7 @@ private fun EditorialHeroCard(
 
             Spacer(modifier = Modifier.height(20.dp))
 
-            // Main Hero Metric + Minimalist Visual Progress Pill
+            // Main Hero Metric + 5-Bar Minimalist Indicator
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Bottom,
@@ -413,24 +444,22 @@ private fun EditorialHeroCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
-                // Minimalist Vertical Pill Progress Indicator
-                Box(
-                    modifier = Modifier
-                        .width(12.dp)
-                        .height(64.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFFF3EDE7)),
-                    contentAlignment = Alignment.BottomCenter
+                // 5 Stepped Minimalist Vertical Bars
+                val barHeights = listOf(24.dp, 32.dp, 40.dp, 48.dp, 56.dp)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Bottom
                 ) {
-                    if (ratio > 0f) {
+                    barHeights.forEachIndexed { index, barHeight ->
+                        val isFilled = index < filledBars
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(fraction = ratio.coerceAtLeast(0.12f))
-                                .clip(CircleShape)
-                                .background(accentColor)
+                                .width(10.dp)
+                                .height(barHeight)
+                                .clip(RoundedCornerShape(50))
+                                .background(if (isFilled) accentColor else Color(0xFFEFEAE4))
                         )
                     }
                 }
@@ -458,70 +487,64 @@ private fun ConfigRowItem(
         else -> VibrantOrange
     }
 
-    Surface(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(22.dp),
-        color = Color.White.copy(alpha = 0.90f)
+            .clickable(onClick = onClick)
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(SoftOrangeTint),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(SoftOrangeTint),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Key,
-                    contentDescription = null,
-                    tint = VibrantOrange,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            Icon(
+                imageVector = Icons.Rounded.Key,
+                contentDescription = null,
+                tint = VibrantOrange,
+                modifier = Modifier.size(20.dp)
+            )
+        }
 
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "Pasang / Update Config",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = WarmInk,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Tempel kode WireGuard atau impor .conf",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = WarmMuted
-                )
-            }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "Pasang / Update Config",
+                style = MaterialTheme.typography.titleSmall,
+                color = WarmInk,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Tempel kode WireGuard atau impor .conf",
+                style = MaterialTheme.typography.labelMedium,
+                color = WarmMuted
+            )
+        }
 
-            Box(
-                modifier = Modifier.size(42.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator(
-                    progress = { ratio },
-                    modifier = Modifier.fillMaxSize(),
-                    color = ringColor,
-                    trackColor = Color(0xFFF3EDE7),
-                    strokeWidth = 3.5.dp,
-                    strokeCap = StrokeCap.Round
-                )
-                Text(
-                    text = "$pct%",
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = WarmInk
-                )
-            }
+        Box(
+            modifier = Modifier.size(42.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(
+                progress = { ratio },
+                modifier = Modifier.fillMaxSize(),
+                color = ringColor,
+                trackColor = Color(0xFFF3EDE7),
+                strokeWidth = 3.5.dp,
+                strokeCap = StrokeCap.Round
+            )
+            Text(
+                text = "$pct%",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                color = WarmInk
+            )
         }
     }
 }
@@ -531,63 +554,57 @@ private fun AutoOpenRowItem(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
-    Surface(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
-            .clickable { onCheckedChange(!checked) },
-        shape = RoundedCornerShape(22.dp),
-        color = Color.White.copy(alpha = 0.90f)
+            .clickable { onCheckedChange(!checked) }
+            .padding(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            modifier = Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        Box(
+            modifier = Modifier
+                .size(42.dp)
+                .clip(CircleShape)
+                .background(Color(0xFFF5F2EE)),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFFF5F2EE)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Bolt,
-                    contentDescription = null,
-                    tint = WarmInk,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "Langsung ke Brone",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = WarmInk,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Lewati dashboard saat sesi berikutnya",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = WarmMuted
-                )
-            }
-
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = CardWhite,
-                    checkedTrackColor = VibrantOrange,
-                    uncheckedThumbColor = CardWhite,
-                    uncheckedTrackColor = Color(0xFFE5DFD7),
-                    uncheckedBorderColor = Color.Transparent
-                )
+            Icon(
+                imageVector = Icons.Rounded.Bolt,
+                contentDescription = null,
+                tint = WarmInk,
+                modifier = Modifier.size(20.dp)
             )
         }
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "Langsung ke Brone",
+                style = MaterialTheme.typography.titleSmall,
+                color = WarmInk,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = "Lewati dashboard saat sesi berikutnya",
+                style = MaterialTheme.typography.labelMedium,
+                color = WarmMuted
+            )
+        }
+
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = CardWhite,
+                checkedTrackColor = VibrantOrange,
+                uncheckedThumbColor = CardWhite,
+                uncheckedTrackColor = Color(0xFFE5DFD7),
+                uncheckedBorderColor = Color.Transparent
+            )
+        )
     }
 }
 

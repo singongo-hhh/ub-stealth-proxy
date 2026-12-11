@@ -19,6 +19,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -44,6 +45,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Home
@@ -51,6 +54,7 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +67,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -119,6 +124,20 @@ private data class WebErrorState(
 fun isDirectPortalUrl(url: String): Boolean {
     val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
     return host == "vpn.ub.ac.id"
+}
+
+fun isAllowedUbUrl(url: String): Boolean {
+    val lower = url.trim().lowercase()
+    if (lower == "about:blank" || lower.startsWith("blob:") || lower.startsWith("data:")) {
+        return true
+    }
+    val parsed = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+    val scheme = parsed.scheme?.lowercase() ?: return false
+    if (scheme != "http" && scheme != "https") {
+        return false
+    }
+    val host = parsed.host?.lowercase() ?: return false
+    return host == "ub.ac.id" || host.endsWith(".ub.ac.id")
 }
 
 private fun extractDisplayHost(url: String): String {
@@ -180,6 +199,8 @@ fun BroneBrowserScreen(
     var canGoForward by remember { mutableStateOf(false) }
     var pageError by remember { mutableStateOf<WebErrorState?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
+    var isControlCollapsed by remember { mutableStateOf(false) }
+    var blockedExternalUrl by remember { mutableStateOf<String?>(null) }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var appliedProxyState by remember { mutableStateOf<Boolean?>(null) }
@@ -231,6 +252,10 @@ fun BroneBrowserScreen(
     fun loadWithProxySync(targetUrl: String) {
         val wv = webViewRef ?: return
         val normalized = normalizeInputUrl(targetUrl)
+        if (!isAllowedUbUrl(normalized)) {
+            blockedExternalUrl = normalized
+            return
+        }
         activeUrl = normalized
         urlDraft = normalized
         pageError = null
@@ -523,9 +548,17 @@ fun BroneBrowserScreen(
                                     if (!targetUrl.startsWith("http://", ignoreCase = true) &&
                                         !targetUrl.startsWith("https://", ignoreCase = true)
                                     ) {
+                                        if (isAllowedUbUrl(targetUrl)) {
+                                            return false
+                                        }
                                         runCatching {
                                             ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
                                         }
+                                        return true
+                                    }
+
+                                    if (!isAllowedUbUrl(targetUrl)) {
+                                        blockedExternalUrl = targetUrl
                                         return true
                                     }
 
@@ -649,133 +682,279 @@ fun BroneBrowserScreen(
             }
         }
 
-        // Floating Dark Control Bar
+        // Collapsible Floating Dark Control Bar
         Box(
             modifier = Modifier
+                .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = 14.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             Surface(
+                modifier = Modifier
+                    .align(if (isControlCollapsed) Alignment.BottomEnd else Alignment.BottomCenter)
+                    .animateContentSize(),
                 color = CharcoalDark,
                 shape = RoundedCornerShape(50),
                 shadowElevation = 8.dp
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    IconButton(
-                        onClick = {
-                            pageError = null
-                            webViewRef?.goBack()
-                        },
-                        enabled = canGoBack
+                if (isControlCollapsed) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Kembali",
-                            tint = if (canGoBack) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f)
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            pageError = null
-                            webViewRef?.goForward()
-                        },
-                        enabled = canGoForward
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                            contentDescription = "Maju",
-                            tint = if (canGoForward) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f)
-                        )
-                    }
-
-                    Surface(
-                        onClick = onBackToDashboard,
-                        color = BroneAccentOrange,
-                        shape = RoundedCornerShape(50)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        IconButton(
+                            onClick = {
+                                pageError = null
+                                webViewRef?.goBack()
+                            },
+                            enabled = canGoBack,
+                            modifier = Modifier.size(40.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Home,
-                                contentDescription = "Dashboard",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Dashboard",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color.White
-                            )
-                        }
-                    }
-
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = "Menu Config & Tunnel",
-                                tint = Color(0xFFFAF7F4)
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = if (canGoBack) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
+                                modifier = Modifier.size(19.dp)
                             )
                         }
 
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                            containerColor = CharcoalDark
+                        IconButton(
+                            onClick = {
+                                pageError = null
+                                webViewRef?.goForward()
+                            },
+                            enabled = canGoForward,
+                            modifier = Modifier.size(40.dp)
                         ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Ganti / Update Config",
-                                        color = Color(0xFFFAF7F4),
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Description,
-                                        contentDescription = null,
-                                        tint = BroneAccentOrange
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onOpenConfigSheet()
-                                }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = "Maju",
+                                tint = if (canGoForward) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
+                                modifier = Modifier.size(19.dp)
                             )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "Reconnect Tunnel",
-                                        color = Color(0xFFFAF7F4),
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Refresh,
-                                        contentDescription = null,
-                                        tint = Color(0xFF10B981)
-                                    )
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    onReconnectTunnel()
-                                }
+                        }
+
+                        IconButton(
+                            onClick = { isControlCollapsed = false },
+                            modifier = Modifier.size(40.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronLeft,
+                                contentDescription = "Perluas Menu",
+                                tint = BroneAccentOrange,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(
+                            onClick = {
+                                pageError = null
+                                webViewRef?.goBack()
+                            },
+                            enabled = canGoBack,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Kembali",
+                                tint = if (canGoBack) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                pageError = null
+                                webViewRef?.goForward()
+                            },
+                            enabled = canGoForward,
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = "Maju",
+                                tint = if (canGoForward) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                pageError = null
+                                val current = webViewRef?.url?.takeIf { it.isNotBlank() } ?: activeUrl
+                                loadWithProxySync(current)
+                            },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Refresh,
+                                contentDescription = "Muat Ulang",
+                                tint = Color(0xFFFAF7F4),
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+
+                        Surface(
+                            onClick = onBackToDashboard,
+                            color = BroneAccentOrange,
+                            shape = RoundedCornerShape(50)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Home,
+                                    contentDescription = "Dashboard",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                                Text(
+                                    text = "Dashboard",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = "Menu Config & Tunnel",
+                                    tint = Color(0xFFFAF7F4),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                                containerColor = CharcoalDark
+                            ) {
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Ganti / Update Config",
+                                            color = Color(0xFFFAF7F4),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Description,
+                                            contentDescription = null,
+                                            tint = BroneAccentOrange
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenConfigSheet()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "Reconnect Tunnel",
+                                            color = Color(0xFFFAF7F4),
+                                            style = MaterialTheme.typography.bodyMedium
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Refresh,
+                                            contentDescription = null,
+                                            tint = Color(0xFF10B981)
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onReconnectTunnel()
+                                    }
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = { isControlCollapsed = true },
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ChevronRight,
+                                contentDescription = "Ciutkan Bar",
+                                tint = Color(0xFFFAF7F4).copy(alpha = 0.75f),
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
                 }
             }
+        }
+
+        val blockedUrl = blockedExternalUrl
+        if (blockedUrl != null) {
+            AlertDialog(
+                onDismissRequest = { blockedExternalUrl = null },
+                containerColor = CardWhite,
+                shape = RoundedCornerShape(24.dp),
+                title = {
+                    Text(
+                        text = "Akses Eksklusif UB",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = WarmInk,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Browser ini hanya mengizinkan akses ke domain *.ub.ac.id",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = WarmInk
+                        )
+                        Text(
+                            text = extractDisplayHost(blockedUrl),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = WarmMuted
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            blockedExternalUrl = null
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(blockedUrl)))
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = VibrantOrange,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("Buka di Browser HP")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { blockedExternalUrl = null }) {
+                        Text("Tutup", color = WarmMuted)
+                    }
+                }
+            )
         }
     }
 }
