@@ -487,9 +487,10 @@ fun BroneBrowserScreen(
                                     .replace("; wv", "")
                             }
 
+                            val webViewInstance = this
                             CookieManager.getInstance().apply {
                                 setAcceptCookie(true)
-                                setAcceptThirdPartyCookies(this@apply, true)
+                                setAcceptThirdPartyCookies(webViewInstance, true)
                             }
 
                             setDownloadListener { url, _, contentDisposition, mimeType, _ ->
