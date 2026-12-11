@@ -1,11 +1,11 @@
 # VPN configs & secrets (NEVER commit personal credentials)
 *.conf
 *.ovpn
-config/
+/config/
 .env
 
 # Compiled binaries & build artifacts
 *.exe
-dist/
+/dist/
 *.test
 *.out
