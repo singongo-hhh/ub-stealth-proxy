@@ -154,6 +154,9 @@ class MainActivity : ComponentActivity() {
                             },
                             onOpenBrone = {
                                 openBroneBrowser()
+                            },
+                            onOpenVpnPortal = {
+                                openVpnPortalDirect()
                             }
                         )
                     }

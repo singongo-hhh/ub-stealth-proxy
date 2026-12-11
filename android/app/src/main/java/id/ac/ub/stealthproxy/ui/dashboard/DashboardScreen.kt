@@ -1,6 +1,5 @@
 package id.ac.ub.stealthproxy.ui.dashboard
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -9,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,11 +24,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -53,25 +54,24 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import id.ac.ub.stealthproxy.R
 import id.ac.ub.stealthproxy.data.ConfigStatus
-import id.ac.ub.stealthproxy.ui.theme.AmberBg
 import id.ac.ub.stealthproxy.ui.theme.AmberWarn
-import id.ac.ub.stealthproxy.ui.theme.CardBorder
 import id.ac.ub.stealthproxy.ui.theme.CardWhite
 import id.ac.ub.stealthproxy.ui.theme.CharcoalDark
-import id.ac.ub.stealthproxy.ui.theme.CrimsonBg
 import id.ac.ub.stealthproxy.ui.theme.CrimsonErr
-import id.ac.ub.stealthproxy.ui.theme.DeepOrange
-import id.ac.ub.stealthproxy.ui.theme.EmeraldBg
-import id.ac.ub.stealthproxy.ui.theme.EmeraldOk
 import id.ac.ub.stealthproxy.ui.theme.SoftOrangeTint
 import id.ac.ub.stealthproxy.ui.theme.VibrantOrange
 import id.ac.ub.stealthproxy.ui.theme.WarmInk
 import id.ac.ub.stealthproxy.ui.theme.WarmMuted
+import id.ac.ub.stealthproxy.ui.theme.editorialTwoTone
 import id.ac.ub.stealthproxy.ui.theme.warmPeachBackground
 import id.ac.ub.stealthproxy.ui.tutorial.FreshInstallTutorialDialog
 import id.ac.ub.stealthproxy.ui.tutorial.SpotlightOverlay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun DashboardScreen(
@@ -82,12 +82,18 @@ fun DashboardScreen(
     onAcceptTutorialPrompt: () -> Unit,
     onAutoOpenBroneChange: (Boolean) -> Unit,
     onOpenConfigSheet: () -> Unit,
-    onOpenBrone: () -> Unit
+    onOpenBrone: () -> Unit,
+    onOpenVpnPortal: () -> Unit = onOpenConfigSheet
 ) {
     var spotlightStep by rememberSaveable { mutableIntStateOf(0) }
     var reminderRect by remember { mutableStateOf<Rect?>(null) }
     var configRect by remember { mutableStateOf<Rect?>(null) }
     var broneRect by remember { mutableStateOf<Rect?>(null) }
+
+    val todayLabel = remember {
+        val raw = SimpleDateFormat("EEEE, d MMM", Locale("id", "ID")).format(Date())
+        raw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale("id", "ID")) else it.toString() }
+    }
 
     val activeTargetRect = when (spotlightStep) {
         1 -> reminderRect
@@ -103,44 +109,101 @@ fun DashboardScreen(
                 .warmPeachBackground()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .padding(horizontal = 20.dp, vertical = 14.dp)
         ) {
-            DashboardHeader(
+            MinimalDashboardTopBar(
                 onReplayTutorial = { spotlightStep = 1 }
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                    .verticalScroll(rememberScrollState())
             ) {
-                ExpiryReminderCard(
+                // Editorial Page Title (Unboxed)
+                Text(
+                    text = todayLabel,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = WarmMuted
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = editorialTwoTone("Status", "Koneksi"),
+                    fontSize = 36.sp,
+                    lineHeight = 42.sp,
+                    letterSpacing = (-1.0).sp
+                )
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Single Hero Card (Spotlight Target 1)
+                EditorialHeroCard(
                     configStatus = configStatus,
                     modifier = Modifier.onGloballyPositioned { coords ->
                         reminderRect = coords.boundsInRoot()
                     }
                 )
 
-                ConfigActionCard(
-                    hasConfig = configStatus.hasConfig,
+                Spacer(modifier = Modifier.height(24.dp))
+
+                // Clean Section Header (Outside cards)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Konfigurasi & Akses",
+                        fontSize = 17.sp,
+                        lineHeight = 22.sp,
+                        letterSpacing = (-0.3).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = WarmInk
+                    )
+
+                    Text(
+                        text = "vpn.ub.ac.id ↗",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = VibrantOrange,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onOpenVpnPortal)
+                            .padding(horizontal = 6.dp, vertical = 4.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Item Row 1 — Config WireGuard + Circular Progress Ring (Spotlight Target 2)
+                ConfigRowItem(
+                    configStatus = configStatus,
                     onClick = onOpenConfigSheet,
                     modifier = Modifier.onGloballyPositioned { coords ->
                         configRect = coords.boundsInRoot()
                     }
                 )
 
-                AutoOpenBroneCard(
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Item Row 2 — Auto-Buka Brone Toggle
+                AutoOpenRowItem(
                     checked = autoOpenBrone,
                     onCheckedChange = onAutoOpenBroneChange
                 )
+
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            OpenBroneButton(
+            // Floating Bottom Action Pill (Spotlight Target 3)
+            FloatingOpenBronePill(
                 onClick = onOpenBrone,
                 modifier = Modifier.onGloballyPositioned { coords ->
                     broneRect = coords.boundsInRoot()
@@ -174,7 +237,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun DashboardHeader(
+private fun MinimalDashboardTopBar(
     onReplayTutorial: () -> Unit
 ) {
     Row(
@@ -200,27 +263,27 @@ private fun DashboardHeader(
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = "UB Stealth Browser",
-                style = MaterialTheme.typography.titleMedium,
-                color = WarmInk,
-                fontWeight = FontWeight.Bold
+                text = "UB Stealth · v1.3.0",
+                fontSize = 12.sp,
+                lineHeight = 15.sp,
+                fontWeight = FontWeight.Medium,
+                color = WarmMuted
             )
             Text(
-                text = "Brone Only",
-                style = MaterialTheme.typography.labelMedium,
-                color = DeepOrange
+                text = "Brone Gateway",
+                fontSize = 16.sp,
+                lineHeight = 21.sp,
+                fontWeight = FontWeight.Bold,
+                color = WarmInk
             )
         }
 
         Surface(
+            modifier = Modifier.size(44.dp),
             shape = CircleShape,
-            color = Color.White.copy(alpha = 0.85f),
-            border = BorderStroke(1.dp, CardBorder)
+            color = Color.White.copy(alpha = 0.85f)
         ) {
-            IconButton(
-                onClick = onReplayTutorial,
-                modifier = Modifier.size(40.dp)
-            ) {
+            IconButton(onClick = onReplayTutorial) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
                     contentDescription = "Tutorial",
@@ -233,228 +296,238 @@ private fun DashboardHeader(
 }
 
 @Composable
-private fun ExpiryReminderCard(
+private fun EditorialHeroCard(
     configStatus: ConfigStatus,
     modifier: Modifier = Modifier
 ) {
+    val hasConfig = configStatus.hasConfig
+    val days = if (hasConfig) configStatus.remainingDays.coerceIn(0, 30) else 0
+    val isExpired = hasConfig && days <= 0
+    val isExpiringSoon = hasConfig && days in 1..5
+    val ratio = if (hasConfig) (days / 30f).coerceIn(0f, 1f) else 0f
+
+    val accentColor = when {
+        !hasConfig -> VibrantOrange
+        isExpired -> CrimsonErr
+        isExpiringSoon -> AmberWarn
+        else -> VibrantOrange
+    }
+
+    val statusPillLabel = when {
+        !hasConfig -> "Menunggu Config"
+        isExpired -> "Kedaluwarsa"
+        else -> "Config Aktif"
+    }
+
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(28.dp),
         color = CardWhite,
-        border = BorderStroke(1.dp, CardBorder)
+        shadowElevation = 2.dp
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            modifier = Modifier.padding(22.dp)
         ) {
-            if (!configStatus.hasConfig) {
-                Surface(
-                    shape = CircleShape,
-                    color = SoftOrangeTint
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(VibrantOrange)
-                        )
-                        Text(
-                            text = "Menunggu Config",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = DeepOrange
-                        )
-                    }
-                }
-
-                Text(
-                    text = "Belum ada konfigurasi",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = WarmInk,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Text(
-                    text = "Pasang kode WireGuard dari vpn.ub.ac.id atau import file .conf agar Brone bisa diakses lewat jalur kampus.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = WarmMuted
-                )
-
-                LinearProgressIndicator(
-                    progress = { 0f },
+            // Card Top Row: Warm Gray Shield/Key Icon + Charcoal Status Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(CircleShape),
-                    color = VibrantOrange,
-                    trackColor = SoftOrangeTint,
-                    strokeCap = StrokeCap.Round
-                )
-            } else {
-                val isExpired = configStatus.remainingDays <= 0
-                val isExpiringSoon = configStatus.remainingDays in 1..5
-                val progress = (configStatus.remainingDays.coerceIn(0, 30)) / 30f
-
-                val pillBg = if (isExpired) CrimsonBg else EmeraldBg
-                val pillFg = if (isExpired) CrimsonErr else EmeraldOk
-                val progressColor = when {
-                    isExpired -> CrimsonErr
-                    isExpiringSoon -> AmberWarn
-                    else -> VibrantOrange
-                }
-                val trackColor = when {
-                    isExpired -> CrimsonBg
-                    isExpiringSoon -> AmberBg
-                    else -> SoftOrangeTint
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF5F2EE)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.VerifiedUser,
+                        contentDescription = null,
+                        tint = WarmInk,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
 
                 Surface(
                     shape = CircleShape,
-                    color = pillBg
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(7.dp)
-                                .clip(CircleShape)
-                                .background(pillFg)
-                        )
-                        Text(
-                            text = "Tunnel Siap · brone.conf",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = pillFg
-                        )
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    color = CharcoalDark
                 ) {
                     Text(
-                        text = if (isExpired) {
-                            "Kedaluwarsa"
-                        } else {
-                            "Sisa ${configStatus.remainingDays} Hari"
-                        },
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = when {
-                            isExpired -> CrimsonErr
-                            isExpiringSoon -> AmberWarn
-                            else -> WarmInk
-                        },
-                        fontWeight = FontWeight.Bold
+                        text = statusPillLabel,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CardWhite
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Main Hero Metric + Minimalist Visual Progress Pill
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Bottom,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = editorialTwoTone(
+                            boldPart = "$days",
+                            regularPart = "Hari",
+                            boldColor = if (isExpired) CrimsonErr else WarmInk,
+                            regularColor = Color(0xFF57534E)
+                        ),
+                        fontSize = 38.sp,
+                        lineHeight = 42.sp,
+                        letterSpacing = (-1.0).sp
                     )
 
                     Text(
-                        text = "Berakhir ${configStatus.expiryDateFormatted}",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = when {
+                            !hasConfig -> "Belum ada config WireGuard"
+                            isExpired -> "Masa aktif habis, perbarui config"
+                            else -> "Tersisa sebelum kedaluwarsa"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = WarmInk,
+                        fontWeight = FontWeight.Medium
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Text(
+                        text = if (hasConfig) {
+                            "Berakhir ${configStatus.expiryDateFormatted} | brone.conf"
+                        } else {
+                            "Masa aktif 30 hari | Split-tunnel Brone"
+                        },
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        fontWeight = FontWeight.Medium,
                         color = WarmMuted
                     )
                 }
 
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(CircleShape),
-                    color = progressColor,
-                    trackColor = trackColor,
-                    strokeCap = StrokeCap.Round
-                )
+                Spacer(modifier = Modifier.width(14.dp))
 
-                Text(
-                    text = if (isExpired || isExpiringSoon) {
-                        "Segera perbarui file config WireGuard dari vpn.ub.ac.id agar akses Brone tetap lancar."
-                    } else {
-                        "Masa aktif konfigurasi WireGuard berlaku 30 hari sejak tanggal terbit."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = WarmMuted
-                )
+                // Minimalist Vertical Pill Progress Indicator
+                Box(
+                    modifier = Modifier
+                        .width(12.dp)
+                        .height(64.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF3EDE7)),
+                    contentAlignment = Alignment.BottomCenter
+                ) {
+                    if (ratio > 0f) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(fraction = ratio.coerceAtLeast(0.12f))
+                                .clip(CircleShape)
+                                .background(accentColor)
+                        )
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ConfigActionCard(
-    hasConfig: Boolean,
+private fun ConfigRowItem(
+    configStatus: ConfigStatus,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val ratio = if (configStatus.hasConfig) {
+        (configStatus.remainingDays.coerceIn(0, 30) / 30f)
+    } else {
+        0f
+    }
+    val pct = (ratio * 100f).toInt()
+    val ringColor = when {
+        !configStatus.hasConfig -> VibrantOrange
+        configStatus.remainingDays <= 0 -> CrimsonErr
+        configStatus.remainingDays <= 5 -> AmberWarn
+        else -> VibrantOrange
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(22.dp),
-        color = CardWhite,
-        border = BorderStroke(1.dp, CardBorder)
+        color = Color.White.copy(alpha = 0.90f)
     ) {
         Row(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .size(42.dp)
+                    .clip(CircleShape)
                     .background(SoftOrangeTint),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Key,
                     contentDescription = null,
-                    tint = DeepOrange,
-                    modifier = Modifier.size(22.dp)
+                    tint = VibrantOrange,
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "Pasang / Update Config WireGuard",
+                    text = "Pasang / Update Config",
                     style = MaterialTheme.typography.titleSmall,
                     color = WarmInk,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = if (hasConfig) {
-                        "Perbarui config dengan paste teks atau import file .conf"
-                    } else {
-                        "Tempel teks config atau import file .conf dari perangkat"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Tempel kode WireGuard atau impor .conf",
+                    style = MaterialTheme.typography.labelMedium,
                     color = WarmMuted
                 )
             }
 
-            Icon(
-                imageVector = Icons.Rounded.ChevronRight,
-                contentDescription = null,
-                tint = WarmMuted,
-                modifier = Modifier.size(22.dp)
-            )
+            Box(
+                modifier = Modifier.size(42.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    progress = { ratio },
+                    modifier = Modifier.fillMaxSize(),
+                    color = ringColor,
+                    trackColor = Color(0xFFF3EDE7),
+                    strokeWidth = 3.5.dp,
+                    strokeCap = StrokeCap.Round
+                )
+                Text(
+                    text = "$pct%",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WarmInk
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun AutoOpenBroneCard(
+private fun AutoOpenRowItem(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
@@ -464,27 +537,41 @@ private fun AutoOpenBroneCard(
             .clip(RoundedCornerShape(22.dp))
             .clickable { onCheckedChange(!checked) },
         shape = RoundedCornerShape(22.dp),
-        color = CardWhite,
-        border = BorderStroke(1.dp, CardBorder)
+        color = Color.White.copy(alpha = 0.90f)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+            modifier = Modifier.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFF5F2EE)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Bolt,
+                    contentDescription = null,
+                    tint = WarmInk,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "Langsung buka Brone saat app dibuka",
+                    text = "Langsung ke Brone",
                     style = MaterialTheme.typography.titleSmall,
                     color = WarmInk,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "Otomatis menuju brone.ub.ac.id jika config aktif",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "Lewati dashboard saat sesi berikutnya",
+                    style = MaterialTheme.typography.labelMedium,
                     color = WarmMuted
                 )
             }
@@ -496,7 +583,7 @@ private fun AutoOpenBroneCard(
                     checkedThumbColor = CardWhite,
                     checkedTrackColor = VibrantOrange,
                     uncheckedThumbColor = CardWhite,
-                    uncheckedTrackColor = CardBorder,
+                    uncheckedTrackColor = Color(0xFFE5DFD7),
                     uncheckedBorderColor = Color.Transparent
                 )
             )
@@ -505,35 +592,39 @@ private fun AutoOpenBroneCard(
 }
 
 @Composable
-private fun OpenBroneButton(
+private fun FloatingOpenBronePill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .height(60.dp)
             .clip(CircleShape)
             .clickable(onClick = onClick),
         shape = CircleShape,
         color = VibrantOrange,
-        shadowElevation = 4.dp
+        shadowElevation = 6.dp
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 22.dp, end = 10.dp, top = 10.dp, bottom = 10.dp),
+                .fillMaxSize()
+                .padding(start = 24.dp, end = 9.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Buka Brone",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = CardWhite,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 16.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CardWhite
                 )
                 Text(
                     text = "brone.ub.ac.id",
-                    style = MaterialTheme.typography.bodySmall,
+                    fontSize = 12.sp,
+                    lineHeight = 15.sp,
+                    fontWeight = FontWeight.Medium,
                     color = CardWhite.copy(alpha = 0.88f)
                 )
             }

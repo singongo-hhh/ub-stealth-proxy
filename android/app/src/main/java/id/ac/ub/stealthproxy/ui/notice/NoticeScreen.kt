@@ -1,6 +1,5 @@
 package id.ac.ub.stealthproxy.ui.notice
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,8 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -43,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -50,16 +48,17 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import id.ac.ub.stealthproxy.R
-import id.ac.ub.stealthproxy.ui.theme.CardBorder
 import id.ac.ub.stealthproxy.ui.theme.CardWhite
 import id.ac.ub.stealthproxy.ui.theme.CharcoalDark
 import id.ac.ub.stealthproxy.ui.theme.DeepOrange
 import id.ac.ub.stealthproxy.ui.theme.SoftOrangeTint
 import id.ac.ub.stealthproxy.ui.theme.VibrantOrange
+import id.ac.ub.stealthproxy.ui.theme.WarmAppBg
 import id.ac.ub.stealthproxy.ui.theme.WarmInk
 import id.ac.ub.stealthproxy.ui.theme.WarmMuted
-import id.ac.ub.stealthproxy.ui.theme.warmPeachBackground
+import id.ac.ub.stealthproxy.ui.theme.editorialTwoTone
 
 @Composable
 fun NoticeScreen(
@@ -70,13 +69,21 @@ fun NoticeScreen(
         mutableStateOf(initialHideNotice)
     }
 
+    val noticeBackground = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.0f to Color(0xFFF7E3CE),
+            0.46f to WarmAppBg,
+            1.0f to WarmAppBg
+        )
+    )
+
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .warmPeachBackground()
+            .background(noticeBackground)
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp)
+            .padding(horizontal = 22.dp, vertical = 18.dp)
     ) {
         Column(
             modifier = Modifier
@@ -84,85 +91,87 @@ fun NoticeScreen(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
+            // Hero Centerpiece: 168.dp mascot with two ultra-thin concentric rings
             Box(
                 modifier = Modifier
-                    .size(116.dp)
-                    .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.72f))
-                    .border(1.5.dp, Color.White.copy(alpha = 0.92f), CircleShape),
+                    .size(224.dp)
+                    .border(1.dp, VibrantOrange.copy(alpha = 0.08f), CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.brone_mask_head),
-                    contentDescription = "Maskot Brone",
-                    modifier = Modifier.size(82.dp),
-                    contentScale = ContentScale.Fit
-                )
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            Surface(
-                shape = CircleShape,
-                color = Color.White.copy(alpha = 0.85f),
-                border = BorderStroke(1.dp, CardBorder)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                Box(
+                    modifier = Modifier
+                        .size(198.dp)
+                        .border(1.dp, VibrantOrange.copy(alpha = 0.18f), CircleShape),
+                    contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(7.dp)
+                            .size(174.dp)
                             .clip(CircleShape)
-                            .background(VibrantOrange)
-                    )
-                    Text(
-                        text = "UB Stealth · Brone",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = DeepOrange,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                            .background(Color.White.copy(alpha = 0.80f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.brone_mask_head),
+                            contentDescription = "Maskot Brone",
+                            modifier = Modifier.size(168.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
             Text(
-                text = "Catatan Sebelum Mulai",
-                style = MaterialTheme.typography.headlineSmall,
-                color = WarmInk,
-                fontWeight = FontWeight.Bold,
+                text = editorialTwoTone("Akses Brone", "Tanpa Ribet"),
+                fontSize = 28.sp,
+                lineHeight = 34.sp,
+                letterSpacing = (-0.8).sp,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Bypass portal berlapis dan koneksi VPN penuh yang memperlambat aplikasi lain.",
+                fontSize = 13.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Medium,
+                color = WarmMuted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            )
+
+            Spacer(modifier = Modifier.height(24.dp))
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(26.dp),
                 color = CardWhite,
-                border = BorderStroke(1.dp, CardBorder)
+                shadowElevation = 2.dp
             ) {
                 Column(
-                    modifier = Modifier.padding(18.dp),
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     NoticePointRow(
                         icon = Icons.Rounded.Schedule,
-                        title = "Masa Aktif Config 30 Hari",
-                        description = "WireGuard dari vpn.ub.ac.id perlu diperbarui setiap 30 hari sekali."
+                        title = "Rotasi Config 30 Hari",
+                        description = "WireGuard dari vpn.ub.ac.id wajib diperbarui tiap 30 hari."
                     )
 
-                    HorizontalDivider(color = CardBorder, thickness = 1.dp)
+                    HorizontalDivider(
+                        color = Color(0xFFF5EFEA),
+                        thickness = 1.dp
+                    )
 
                     NoticePointRow(
                         icon = Icons.Rounded.VerifiedUser,
-                        title = "Khusus Brone, Tanpa Ikon VPN",
-                        description = "Hanya trafik brone.ub.ac.id lewat jalur kampus; aplikasi lain tetap koneksi normal."
+                        title = "Split-Tunnel Khusus Brone",
+                        description = "Hanya trafik brone.ub.ac.id lewat jalur kampus; aplikasi lain tetap normal."
                     )
                 }
             }
@@ -200,37 +209,44 @@ fun NoticeScreen(
                 )
             }
 
-            Button(
-                onClick = { onContinue(hideNoticeChecked) },
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(54.dp),
-                shape = RoundedCornerShape(18.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = CharcoalDark,
-                    contentColor = CardWhite
-                )
+                    .height(56.dp)
+                    .clip(CircleShape)
+                    .clickable { onContinue(hideNoticeChecked) },
+                shape = CircleShape,
+                color = CharcoalDark,
+                shadowElevation = 4.dp
             ) {
-                Text(
-                    text = "Lanjut ke Dashboard",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = CardWhite
-                )
-                Spacer(modifier = Modifier.width(10.dp))
                 Box(
                     modifier = Modifier
-                        .size(26.dp)
-                        .clip(CircleShape)
-                        .background(VibrantOrange),
+                        .fillMaxSize()
+                        .padding(horizontal = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                        contentDescription = null,
-                        tint = CardWhite,
-                        modifier = Modifier.size(16.dp)
+                    Text(
+                        text = "Lanjut ke Dashboard",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = CardWhite
                     )
+
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(VibrantOrange),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Lanjut",
+                            tint = CardWhite,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
@@ -250,8 +266,8 @@ private fun NoticePointRow(
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .size(40.dp)
+                .clip(CircleShape)
                 .background(SoftOrangeTint),
             contentAlignment = Alignment.Center
         ) {
@@ -259,22 +275,23 @@ private fun NoticePointRow(
                 imageVector = icon,
                 contentDescription = null,
                 tint = DeepOrange,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = WarmInk,
-                fontWeight = FontWeight.Bold
+                fontWeight = FontWeight.SemiBold
             )
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Normal,
                 color = WarmMuted
             )
         }
