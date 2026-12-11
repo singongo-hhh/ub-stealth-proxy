@@ -19,11 +19,29 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +51,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -49,6 +68,7 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
@@ -71,10 +91,12 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,20 +106,28 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import id.ac.ub.stealthproxy.R
 import id.ac.ub.stealthproxy.TunnelManager
 import id.ac.ub.stealthproxy.TunnelState
@@ -200,7 +230,38 @@ fun BroneBrowserScreen(
     var pageError by remember { mutableStateOf<WebErrorState?>(null) }
     var menuExpanded by remember { mutableStateOf(false) }
     var isControlCollapsed by remember { mutableStateOf(false) }
+    var isTopBarVisible by remember { mutableStateOf(true) }
+    var hasShownDragHint by remember { mutableStateOf(false) }
+    var isDraggingPill by remember { mutableStateOf(false) }
+    var containerWidthPx by remember { mutableIntStateOf(0) }
+    var collapsedPillWidthPx by remember { mutableIntStateOf(0) }
     var blockedExternalUrl by remember { mutableStateOf<String?>(null) }
+
+    val pillOffsetX = remember { Animatable(0f) }
+    val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+
+    LaunchedEffect(isControlCollapsed) {
+        if (isControlCollapsed) {
+            if (!hasShownDragHint) {
+                hasShownDragHint = true
+                delay(120)
+                val nudgePx = with(density) { -28.dp.toPx() }
+                pillOffsetX.animateTo(nudgePx, animationSpec = tween(durationMillis = 220))
+                pillOffsetX.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+        } else {
+            isDraggingPill = false
+            pillOffsetX.snapTo(0f)
+        }
+    }
 
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var appliedProxyState by remember { mutableStateOf<Boolean?>(null) }
@@ -321,6 +382,12 @@ fun BroneBrowserScreen(
         tunnelState is TunnelState.Connecting -> Color(0xFFF59E0B)
         else -> Color(0xFFE11D48)
     }
+    val isConnectingDot = !isDirectMode && tunnelState is TunnelState.Connecting
+    val animatedLoadProgress by animateFloatAsState(
+        targetValue = loadProgress.coerceIn(0, 100) / 100f,
+        animationSpec = tween(durationMillis = 150),
+        label = "webLoadProgress"
+    )
 
     Box(
         modifier = Modifier
@@ -328,13 +395,26 @@ fun BroneBrowserScreen(
             .warmPeachBackground()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Floating Omnibox
-            Column(
+            // Auto-Hide Floating Omnibox
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
             ) {
+                AnimatedVisibility(
+                    visible = isTopBarVisible || isEditingUrl || pageError != null,
+                    enter = slideInVertically(animationSpec = tween(220)) { -it } +
+                        expandVertically(animationSpec = tween(220), expandFrom = Alignment.Top) +
+                        fadeIn(animationSpec = tween(180)),
+                    exit = slideOutVertically(animationSpec = tween(200)) { -it } +
+                        shrinkVertically(animationSpec = tween(200), shrinkTowards = Alignment.Top) +
+                        fadeOut(animationSpec = tween(160))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -350,11 +430,9 @@ fun BroneBrowserScreen(
                             .padding(start = 14.dp, end = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(statusDotColor)
+                        TunnelStatusDot(
+                            color = statusDotColor,
+                            isPulsing = isConnectingDot
                         )
 
                         Spacer(modifier = Modifier.width(8.dp))
@@ -364,9 +442,8 @@ fun BroneBrowserScreen(
                                 value = urlDraft,
                                 onValueChange = { urlDraft = it },
                                 singleLine = true,
-                                textStyle = TextStyle(
+                                textStyle = MaterialTheme.typography.bodyMedium.copy(
                                     color = WarmInk,
-                                    fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
                                 cursorBrush = SolidColor(VibrantOrange),
@@ -473,9 +550,13 @@ fun BroneBrowserScreen(
                     }
                 }
 
-                if (loadProgress in 1..99) {
+                AnimatedVisibility(
+                    visible = loadProgress in 1..99,
+                    enter = fadeIn(animationSpec = tween(150)),
+                    exit = fadeOut(animationSpec = tween(220))
+                ) {
                     LinearProgressIndicator(
-                        progress = { loadProgress / 100f },
+                        progress = { animatedLoadProgress },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 22.dp)
@@ -485,6 +566,8 @@ fun BroneBrowserScreen(
                         color = BroneAccentOrange,
                         trackColor = SoftOrangeTint
                     )
+                }
+                    }
                 }
             }
 
@@ -520,6 +603,16 @@ fun BroneBrowserScreen(
 
                             setDownloadListener { url, _, contentDisposition, mimeType, _ ->
                                 handleDownload(ctx, url, contentDisposition, mimeType)
+                            }
+
+                            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                                if (scrollY <= 16) {
+                                    isTopBarVisible = true
+                                } else if (scrollY - oldScrollY > 12 && !isEditingUrl) {
+                                    isTopBarVisible = false
+                                } else if (oldScrollY - scrollY > 12) {
+                                    isTopBarVisible = true
+                                }
                             }
 
                             webChromeClient = object : WebChromeClient() {
@@ -583,6 +676,7 @@ fun BroneBrowserScreen(
                                     url: String?,
                                     favicon: Bitmap?
                                 ) {
+                                    isTopBarVisible = true
                                     if (!url.isNullOrBlank() && url != "about:blank") {
                                         activeUrl = url
                                         if (!isEditingUrl) {
@@ -645,7 +739,16 @@ fun BroneBrowserScreen(
                         },
                         onOpenConfigSheet = onOpenConfigSheet
                     )
-                } else if (!hasLoadedInitialUrl && !isDirectMode && tunnelState is TunnelState.Connecting) {
+                }
+
+                AnimatedVisibility(
+                    visible = currentError == null &&
+                        !hasLoadedInitialUrl &&
+                        !isDirectMode &&
+                        tunnelState is TunnelState.Connecting,
+                    enter = fadeIn(animationSpec = tween(200)),
+                    exit = fadeOut(animationSpec = tween(180))
+                ) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -682,18 +785,115 @@ fun BroneBrowserScreen(
             }
         }
 
-        // Collapsible Floating Dark Control Bar
+        // Collapsible + Horizontally Draggable Floating Dark Control Bar
+        val minCollapsedOffsetX = if (containerWidthPx > 0 && collapsedPillWidthPx > 0) {
+            -(containerWidthPx - collapsedPillWidthPx).coerceAtLeast(0).toFloat()
+        } else {
+            0f
+        }
+        val pillDragScaleState = animateFloatAsState(
+            targetValue = if (isControlCollapsed && isDraggingPill) 1.04f else 1f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "pillDragScale"
+        )
+        val isDockedLeft by remember(minCollapsedOffsetX) {
+            derivedStateOf {
+                minCollapsedOffsetX < 0f && pillOffsetX.value < minCollapsedOffsetX / 2f
+            }
+        }
+        val expandChevronRotationState = animateFloatAsState(
+            targetValue = if (isDockedLeft) 180f else 0f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMedium
+            ),
+            label = "expandChevronRotation"
+        )
+
+        LaunchedEffect(minCollapsedOffsetX, isControlCollapsed) {
+            if (isControlCollapsed && !isDraggingPill && minCollapsedOffsetX < 0f && pillOffsetX.value < minCollapsedOffsetX) {
+                pillOffsetX.snapTo(minCollapsedOffsetX)
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
+                .onSizeChanged { containerWidthPx = it.width }
         ) {
             Surface(
                 modifier = Modifier
                     .align(if (isControlCollapsed) Alignment.BottomEnd else Alignment.BottomCenter)
-                    .animateContentSize(),
+                    .then(
+                        if (isControlCollapsed) {
+                            Modifier
+                                .onSizeChanged { collapsedPillWidthPx = it.width }
+                                .offset { IntOffset(pillOffsetX.value.roundToInt(), 0) }
+                                .graphicsLayer {
+                                    scaleX = pillDragScaleState.value
+                                    scaleY = pillDragScaleState.value
+                                }
+                                .pointerInput(minCollapsedOffsetX) {
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { isDraggingPill = true },
+                                        onHorizontalDrag = { _, dragAmount ->
+                                            coroutineScope.launch {
+                                                val next = (pillOffsetX.value + dragAmount)
+                                                    .coerceIn(minCollapsedOffsetX, 0f)
+                                                pillOffsetX.snapTo(next)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            isDraggingPill = false
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            coroutineScope.launch {
+                                                val snapTarget = if (pillOffsetX.value < minCollapsedOffsetX / 2f) {
+                                                    minCollapsedOffsetX
+                                                } else {
+                                                    0f
+                                                }
+                                                pillOffsetX.animateTo(
+                                                    targetValue = snapTarget,
+                                                    animationSpec = spring(
+                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                        stiffness = Spring.StiffnessMedium
+                                                    )
+                                                )
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            isDraggingPill = false
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            coroutineScope.launch {
+                                                val snapTarget = if (pillOffsetX.value < minCollapsedOffsetX / 2f) {
+                                                    minCollapsedOffsetX
+                                                } else {
+                                                    0f
+                                                }
+                                                pillOffsetX.animateTo(
+                                                    targetValue = snapTarget,
+                                                    animationSpec = spring()
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .animateContentSize(
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    ),
                 color = CharcoalDark,
                 shape = RoundedCornerShape(50),
                 shadowElevation = 8.dp
@@ -704,47 +904,28 @@ fun BroneBrowserScreen(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(
-                            onClick = {
-                                pageError = null
-                                webViewRef?.goBack()
-                            },
-                            enabled = canGoBack,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Kembali",
-                                tint = if (canGoBack) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                pageError = null
-                                webViewRef?.goForward()
-                            },
-                            enabled = canGoForward,
-                            modifier = Modifier.size(40.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = "Maju",
-                                tint = if (canGoForward) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
-                                modifier = Modifier.size(19.dp)
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.DragIndicator,
+                            contentDescription = "Geser pill",
+                            tint = Color(0xFF9CA3AF),
+                            modifier = Modifier
+                                .padding(start = 6.dp)
+                                .size(18.dp)
+                        )
 
                         IconButton(
                             onClick = { isControlCollapsed = false },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.ChevronLeft,
                                 contentDescription = "Perluas Menu",
                                 tint = BroneAccentOrange,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .graphicsLayer {
+                                        rotationZ = expandChevronRotationState.value
+                                    }
                             )
                         }
                     }
@@ -957,6 +1138,41 @@ fun BroneBrowserScreen(
             )
         }
     }
+}
+
+@Composable
+private fun TunnelStatusDot(
+    color: Color,
+    isPulsing: Boolean
+) {
+    val animatedColor by animateColorAsState(
+        targetValue = color,
+        animationSpec = tween(durationMillis = 250),
+        label = "statusDotColor"
+    )
+    val pulseAlphaState = if (isPulsing) {
+        rememberInfiniteTransition(label = "statusDotPulse").animateFloat(
+            initialValue = 1f,
+            targetValue = 0.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 700),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "statusDotPulseAlpha"
+        )
+    } else {
+        null
+    }
+
+    Box(
+        modifier = Modifier
+            .size(9.dp)
+            .graphicsLayer {
+                alpha = pulseAlphaState?.value ?: 1f
+            }
+            .clip(CircleShape)
+            .background(animatedColor)
+    )
 }
 
 @Composable

@@ -100,5 +100,5 @@ Platform-specific functionality is isolated behind build tags in `internal/confi
 Every commit in this repository MUST include the following trailer on the very bottom line (separated by one blank line):
 
 ```text
-Co-authored-by: Gemini <gemini-code-assist[bot]@users.noreply.github.com>
+Co-authored-by: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
 ```

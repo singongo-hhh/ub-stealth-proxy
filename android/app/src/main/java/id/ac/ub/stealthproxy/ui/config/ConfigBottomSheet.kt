@@ -1,9 +1,16 @@
 package id.ac.ub.stealthproxy.ui.config
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,18 +23,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.FileOpen
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Public
-import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -45,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,22 +57,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import id.ac.ub.stealthproxy.ui.theme.CardBorder
 import id.ac.ub.stealthproxy.ui.theme.CardWhite
+import id.ac.ub.stealthproxy.ui.theme.CharcoalDark
 import id.ac.ub.stealthproxy.ui.theme.DeepOrange
 import id.ac.ub.stealthproxy.ui.theme.SoftOrangeTint
 import id.ac.ub.stealthproxy.ui.theme.VibrantOrange
 import id.ac.ub.stealthproxy.ui.theme.WarmAppBg
 import id.ac.ub.stealthproxy.ui.theme.WarmInk
 import id.ac.ub.stealthproxy.ui.theme.WarmMuted
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -82,15 +91,50 @@ fun ConfigBottomSheet(
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val clipboardManager = LocalClipboardManager.current
+    val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
 
     var configText by remember { mutableStateOf("") }
+    var hasInteracted by remember { mutableStateOf(false) }
     var isSaving by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var justPasted by remember { mutableStateOf(false) }
+
+    LaunchedEffect(justPasted) {
+        if (justPasted) {
+            delay(1200)
+            justPasted = false
+        }
+    }
 
     val isValid = remember(configText) {
-        configText.isNotBlank() && isValidConfigText(configText)
+        configText.isNotBlank() &&
+            configText.contains("[Interface]", ignoreCase = true) &&
+            configText.contains("[Peer]", ignoreCase = true) &&
+            isValidConfigText(configText)
     }
+
+    val displayedError = errorMessage ?: if (hasInteracted && configText.isNotBlank() && !isValid) {
+        "Format config WireGuard tidak valid"
+    } else {
+        null
+    }
+
+    val pasteChipBg by animateColorAsState(
+        targetValue = if (justPasted) Color(0xFFECFDF5) else SoftOrangeTint,
+        animationSpec = tween(durationMillis = 200),
+        label = "pasteChipBg"
+    )
+    val pasteChipContent by animateColorAsState(
+        targetValue = if (justPasted) Color(0xFF059669) else DeepOrange,
+        animationSpec = tween(durationMillis = 200),
+        label = "pasteChipContent"
+    )
+    val saveBtnColor by animateColorAsState(
+        targetValue = if (isValid && !isSaving) VibrantOrange else VibrantOrange.copy(alpha = 0.45f),
+        animationSpec = tween(durationMillis = 220),
+        label = "saveBtnColor"
+    )
 
     ModalBottomSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
@@ -116,24 +160,77 @@ fun ConfigBottomSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Pasang Config WireGuard",
+                        text = "Pasang Config",
                         style = MaterialTheme.typography.titleLarge,
                         color = WarmInk,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Tempel teks config atau pilih file .conf UB Anda",
+                        text = "Unggah file .conf dari vpn.ub.ac.id",
                         style = MaterialTheme.typography.bodySmall,
                         color = WarmMuted
                     )
                 }
-                IconButton(
-                    onClick = { if (!isSaving) onDismiss() }
-                ) {
+
+                IconButton(onClick = { if (!isSaving) onDismiss() }) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "Tutup",
                         tint = WarmMuted
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Button(
+                    onClick = onImportFileClick,
+                    enabled = !isSaving,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = CharcoalDark,
+                        contentColor = CardWhite
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FileOpen,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Pilih File .conf",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenVpnPortalDirect,
+                    enabled = !isSaving,
+                    modifier = Modifier.height(48.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, CardBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = CardWhite,
+                        contentColor = DeepOrange
+                    ),
+                    contentPadding = PaddingValues(horizontal = 14.dp)
+                ) {
+                    Text(
+                        text = "vpn.ub.ac.id",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp)
                     )
                 }
             }
@@ -147,59 +244,60 @@ fun ConfigBottomSheet(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Tempel Teks .conf",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = WarmInk
-                            )
-                            Text(
-                                text = "Disimpan lokal secara aman di perangkat",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = WarmMuted
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Teks WireGuard",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = WarmInk
+                        )
 
                         Surface(
                             onClick = {
                                 val pasted = clipboardManager.getText()?.text
                                 if (!pasted.isNullOrBlank()) {
                                     configText = pasted
+                                    hasInteracted = true
                                     errorMessage = null
+                                    justPasted = true
                                 } else {
-                                    errorMessage = "Clipboard kosong atau tidak berisi teks config."
+                                    errorMessage = "Clipboard kosong."
                                 }
                             },
                             shape = RoundedCornerShape(50),
-                            color = SoftOrangeTint,
-                            border = BorderStroke(1.dp, VibrantOrange.copy(alpha = 0.25f))
+                            color = pasteChipBg
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ContentPaste,
-                                    contentDescription = null,
-                                    tint = DeepOrange,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "Tempel dari Clipboard",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = DeepOrange
-                                )
+                            AnimatedContent(
+                                targetState = justPasted,
+                                transitionSpec = {
+                                    fadeIn(animationSpec = tween(150)) togetherWith
+                                        fadeOut(animationSpec = tween(120))
+                                },
+                                label = "pasteChipState"
+                            ) { pasted ->
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (pasted) Icons.Rounded.Check else Icons.Rounded.ContentPaste,
+                                        contentDescription = null,
+                                        tint = pasteChipContent,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = if (pasted) "Tertempel" else "Tempel",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = pasteChipContent
+                                    )
+                                }
                             }
                         }
                     }
@@ -208,11 +306,12 @@ fun ConfigBottomSheet(
                         value = configText,
                         onValueChange = {
                             configText = it
+                            hasInteracted = true
                             errorMessage = null
                         },
                         modifier = Modifier.fillMaxWidth(),
-                        minLines = 5,
-                        maxLines = 8,
+                        minLines = 4,
+                        maxLines = 7,
                         enabled = !isSaving,
                         textStyle = TextStyle(
                             fontFamily = FontFamily.Monospace,
@@ -222,16 +321,15 @@ fun ConfigBottomSheet(
                         ),
                         placeholder = {
                             Text(
-                                text = "[Interface]\nPrivateKey = ...\nAddress = ...\n\n[Peer]\nPublicKey = ...\nEndpoint = ...",
+                                text = "[Interface] ...",
                                 style = TextStyle(
                                     fontFamily = FontFamily.Monospace,
                                     fontSize = 12.sp,
-                                    lineHeight = 18.sp,
                                     color = WarmMuted.copy(alpha = 0.6f)
                                 )
                             )
                         },
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = VibrantOrange,
                             unfocusedBorderColor = CardBorder,
@@ -241,226 +339,76 @@ fun ConfigBottomSheet(
                         )
                     )
 
-                    if (configText.isNotBlank()) {
-                        ValidationStatusBadge(isValid = isValid)
-                    }
-
-                    if (errorMessage != null) {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = Color(0xFFFFF1F2),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, Color(0xFFFECDD3))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = Color(0xFFBE123C),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Text(
-                                    text = errorMessage.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFFBE123C)
-                                )
-                            }
-                        }
+                    AnimatedVisibility(
+                        visible = displayedError != null,
+                        enter = fadeIn(animationSpec = tween(180)) + expandVertically(animationSpec = tween(200)),
+                        exit = fadeOut(animationSpec = tween(140)) + shrinkVertically(animationSpec = tween(180))
+                    ) {
+                        Text(
+                            text = displayedError.orEmpty(),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFBE123C),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
 
                     Button(
                         onClick = {
+                            hasInteracted = true
+                            if (!isValid) {
+                                errorMessage = "Format config WireGuard tidak valid"
+                                return@Button
+                            }
                             scope.launch {
                                 isSaving = true
                                 errorMessage = null
                                 val result = onSaveText(configText)
                                 isSaving = false
                                 result.onSuccess {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                     onConfigSavedSuccess()
                                 }.onFailure { err ->
-                                    errorMessage = err.message ?: "Gagal menyimpan konfigurasi WireGuard."
+                                    errorMessage = err.message ?: "Format config WireGuard tidak valid"
                                 }
                             }
                         },
-                        enabled = isValid && !isSaving,
+                        enabled = !isSaving,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(50.dp),
+                            .height(48.dp),
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = VibrantOrange,
+                            containerColor = saveBtnColor,
                             contentColor = Color.White,
-                            disabledContainerColor = VibrantOrange.copy(alpha = 0.35f),
+                            disabledContainerColor = saveBtnColor,
                             disabledContentColor = Color.White.copy(alpha = 0.8f)
                         )
                     ) {
-                        if (isSaving) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                                color = Color.White
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Menyimpan...",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.Save,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Simpan Config",
-                                style = MaterialTheme.typography.labelLarge
-                            )
+                        AnimatedContent(
+                            targetState = isSaving,
+                            transitionSpec = {
+                                fadeIn(animationSpec = tween(160)) togetherWith
+                                    fadeOut(animationSpec = tween(120))
+                            },
+                            label = "saveBtnContent"
+                        ) { saving ->
+                            if (saving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = Color.White
+                                )
+                            } else {
+                                Text(
+                                    text = "Simpan",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
                 }
             }
-
-            Text(
-                text = "Opsi Lainnya",
-                style = MaterialTheme.typography.labelMedium,
-                color = WarmMuted,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
-
-            OutlinedButton(
-                onClick = onImportFileClick,
-                enabled = !isSaving,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, CardBorder),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = CardWhite,
-                    contentColor = WarmInk
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(SoftOrangeTint),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileOpen,
-                            contentDescription = null,
-                            tint = VibrantOrange,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Import File .conf",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = WarmInk
-                        )
-                        Text(
-                            text = "Pilih file WireGuard (.conf) dari penyimpanan",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = WarmMuted
-                        )
-                    }
-                }
-            }
-
-            OutlinedButton(
-                onClick = onOpenVpnPortalDirect,
-                enabled = !isSaving,
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, CardBorder),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = CardWhite,
-                    contentColor = WarmInk
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFE0F2FE)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Public,
-                            contentDescription = null,
-                            tint = Color(0xFF0077B6),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Buka vpn.ub.ac.id",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = WarmInk
-                        )
-                        Text(
-                            text = "Mode Direct / Bypass Proxy untuk mengunduh config UB",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = WarmMuted
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ValidationStatusBadge(isValid: Boolean) {
-    val bgColor = if (isValid) Color(0xFFECFDF5) else Color(0xFFFFFBEB)
-    val borderColor = if (isValid) Color(0xFFA7F3D0) else Color(0xFFFDE68A)
-    val contentColor = if (isValid) Color(0xFF065F46) else Color(0xFF92400E)
-    val icon = if (isValid) Icons.Rounded.CheckCircle else Icons.Rounded.Info
-    val label = if (isValid) {
-        "Format valid ([Interface] & [Peer] terdeteksi)"
-    } else {
-        "Pastikan memuat [Interface] (PrivateKey) dan [Peer] (Endpoint)"
-    }
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = bgColor,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, borderColor)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = contentColor
-            )
         }
     }
 }

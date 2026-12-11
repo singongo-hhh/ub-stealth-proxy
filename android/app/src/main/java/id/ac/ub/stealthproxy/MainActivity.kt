@@ -10,6 +10,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -116,71 +122,93 @@ class MainActivity : ComponentActivity() {
             UBStealthProxyTheme {
                 val tunnelState by tunnelManager.state.collectAsState()
 
-                when (val route = currentRoute) {
-                    Route.Notice -> {
-                        NoticeScreen(
-                            initialHideNotice = prefs.hideNotice,
-                            onContinue = { hideNotice ->
-                                prefs.hideNotice = hideNotice
-                                currentRoute = if (prefs.autoOpenBrone && configRepo.hasConfig()) {
-                                    lifecycleScope.launch { tunnelManager.start() }
-                                    Route.Browser(BRONE_HOME_URL)
-                                } else {
-                                    Route.Dashboard
+                AnimatedContent(
+                    targetState = currentRoute,
+                    contentKey = { route ->
+                        when (route) {
+                            Route.Notice -> "notice"
+                            Route.Dashboard -> "dashboard"
+                            is Route.Browser -> "browser"
+                        }
+                    },
+                    transitionSpec = {
+                        if (initialState is Route.Notice && targetState is Route.Dashboard) {
+                            (fadeIn(animationSpec = tween(260)) +
+                                slideInVertically(animationSpec = tween(260)) { it / 18 }) togetherWith
+                                fadeOut(animationSpec = tween(180))
+                        } else {
+                            fadeIn(animationSpec = tween(220)) togetherWith
+                                fadeOut(animationSpec = tween(160))
+                        }
+                    },
+                    label = "routeTransition"
+                ) { route ->
+                    when (route) {
+                        Route.Notice -> {
+                            NoticeScreen(
+                                initialHideNotice = prefs.hideNotice,
+                                onContinue = { hideNotice ->
+                                    prefs.hideNotice = hideNotice
+                                    currentRoute = if (prefs.autoOpenBrone && configRepo.hasConfig()) {
+                                        lifecycleScope.launch { tunnelManager.start() }
+                                        Route.Browser(BRONE_HOME_URL)
+                                    } else {
+                                        Route.Dashboard
+                                    }
                                 }
-                            }
-                        )
-                    }
+                            )
+                        }
 
-                    Route.Dashboard -> {
-                        DashboardScreen(
-                            configStatus = configStatusState.value,
-                            autoOpenBrone = autoOpenBroneState,
-                            showFreshInstallTutorialPrompt = showTutorialPromptState,
-                            onDismissTutorialPrompt = {
-                                prefs.tutorialPromptShown = true
-                                showTutorialPromptState = false
-                            },
-                            onAcceptTutorialPrompt = {
-                                prefs.tutorialPromptShown = true
-                                showTutorialPromptState = false
-                            },
-                            onAutoOpenBroneChange = { enabled ->
-                                prefs.autoOpenBrone = enabled
-                                autoOpenBroneState = enabled
-                            },
-                            onOpenConfigSheet = {
-                                showConfigSheet = true
-                            },
-                            onOpenBrone = {
-                                openBroneBrowser()
-                            },
-                            onOpenVpnPortal = {
-                                openVpnPortalDirect()
-                            }
-                        )
-                    }
-
-                    is Route.Browser -> {
-                        key(browserSessionId, route.initialUrl) {
-                            BroneBrowserScreen(
-                                initialUrl = route.initialUrl,
-                                tunnelState = tunnelState,
-                                onBackToDashboard = {
-                                    currentRoute = Route.Dashboard
+                        Route.Dashboard -> {
+                            DashboardScreen(
+                                configStatus = configStatusState.value,
+                                autoOpenBrone = autoOpenBroneState,
+                                showFreshInstallTutorialPrompt = showTutorialPromptState,
+                                onDismissTutorialPrompt = {
+                                    prefs.tutorialPromptShown = true
+                                    showTutorialPromptState = false
+                                },
+                                onAcceptTutorialPrompt = {
+                                    prefs.tutorialPromptShown = true
+                                    showTutorialPromptState = false
+                                },
+                                onAutoOpenBroneChange = { enabled ->
+                                    prefs.autoOpenBrone = enabled
+                                    autoOpenBroneState = enabled
                                 },
                                 onOpenConfigSheet = {
                                     showConfigSheet = true
                                 },
-                                onReconnectTunnel = {
-                                    lifecycleScope.launch {
-                                        tunnelManager.reconnect()
-                                    }
+                                onOpenBrone = {
+                                    openBroneBrowser()
                                 },
-                                onShowFileChooser = { callback, params ->
-                                    launchWebFileChooser(callback, params)
+                                onOpenVpnPortal = {
+                                    openVpnPortalDirect()
                                 }
                             )
+                        }
+
+                        is Route.Browser -> {
+                            key(browserSessionId, route.initialUrl) {
+                                BroneBrowserScreen(
+                                    initialUrl = route.initialUrl,
+                                    tunnelState = tunnelState,
+                                    onBackToDashboard = {
+                                        currentRoute = Route.Dashboard
+                                    },
+                                    onOpenConfigSheet = {
+                                        showConfigSheet = true
+                                    },
+                                    onReconnectTunnel = {
+                                        lifecycleScope.launch {
+                                            tunnelManager.reconnect()
+                                        }
+                                    },
+                                    onShowFileChooser = { callback, params ->
+                                        launchWebFileChooser(callback, params)
+                                    }
+                                )
+                            }
                         }
                     }
                 }

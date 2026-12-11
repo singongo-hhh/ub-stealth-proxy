@@ -1,8 +1,19 @@
 package id.ac.ub.stealthproxy.ui.notice
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,8 +43,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -41,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -66,6 +80,60 @@ fun NoticeScreen(
     var hideNoticeChecked by rememberSaveable(initialHideNotice) {
         mutableStateOf(initialHideNotice)
     }
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+
+    val mascotAlphaState = animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        label = "mascotAlpha"
+    )
+    val mascotScaleState = animateFloatAsState(
+        targetValue = if (entered) 1f else 0.94f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessLow
+        ),
+        label = "mascotScale"
+    )
+    val floatTransition = rememberInfiniteTransition(label = "mascotFloat")
+    val mascotFloatDpState = floatTransition.animateFloat(
+        initialValue = -3.5f,
+        targetValue = 3.5f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "mascotFloatY"
+    )
+    val contentAlphaState = animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(durationMillis = 340, delayMillis = 80, easing = FastOutSlowInEasing),
+        label = "noticeContentAlpha"
+    )
+    val contentOffsetDpState = animateFloatAsState(
+        targetValue = if (entered) 0f else 16f,
+        animationSpec = tween(durationMillis = 360, delayMillis = 80, easing = FastOutSlowInEasing),
+        label = "noticeContentOffset"
+    )
+    val ackInteractionSource = remember { MutableInteractionSource() }
+    val isAckPressed by ackInteractionSource.collectIsPressedAsState()
+    val ackScaleState = animateFloatAsState(
+        targetValue = if (isAckPressed) 0.97f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "ackScale"
+    )
+    val ackBadgeScaleState = animateFloatAsState(
+        targetValue = if (isAckPressed) 1.07f else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "ackBadgeScale"
+    )
 
     val noticeBackground = Brush.verticalGradient(
         colorStops = arrayOf(
@@ -94,62 +162,79 @@ fun NoticeScreen(
             Image(
                 painter = painterResource(id = R.drawable.brone_mask_head),
                 contentDescription = "Maskot Brone",
-                modifier = Modifier.size(265.dp),
+                modifier = Modifier
+                    .size(265.dp)
+                    .graphicsLayer {
+                        alpha = mascotAlphaState.value
+                        scaleX = mascotScaleState.value
+                        scaleY = mascotScaleState.value
+                        translationY = mascotFloatDpState.value.dp.toPx()
+                    },
                 contentScale = ContentScale.Fit
             )
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            Text(
-                text = "Notice",
-                fontSize = 32.sp,
-                lineHeight = 38.sp,
-                letterSpacing = (-0.8).sp,
-                fontWeight = FontWeight.Bold,
-                color = WarmInk,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Text(
-                text = "Rotasi config WireGuard dari vpn.ub.ac.id wajib diperbarui setiap 30 hari.",
-                fontSize = 14.sp,
-                lineHeight = 20.sp,
-                fontWeight = FontWeight.Normal,
-                color = Color(0xFF57534E),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = 12.dp)
-            )
-
-            Spacer(modifier = Modifier.height(22.dp))
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(26.dp),
-                color = CardWhite,
-                shadowElevation = 2.dp
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        alpha = contentAlphaState.value
+                        translationY = contentOffsetDpState.value.dp.toPx()
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                Text(
+                    text = "Notice",
+                    fontSize = 32.sp,
+                    lineHeight = 38.sp,
+                    letterSpacing = (-0.8).sp,
+                    fontWeight = FontWeight.Bold,
+                    color = WarmInk,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = "Rotasi config WireGuard dari vpn.ub.ac.id wajib diperbarui setiap 30 hari.",
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color(0xFF57534E),
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 12.dp)
+                )
+
+                Spacer(modifier = Modifier.height(22.dp))
+
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(26.dp),
+                    color = CardWhite,
+                    shadowElevation = 2.dp
                 ) {
-                    NoticePointRow(
-                        icon = Icons.Rounded.Schedule,
-                        title = "Rotasi Config 30 Hari",
-                        description = "WireGuard dari vpn.ub.ac.id wajib diperbarui tiap 30 hari."
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        NoticePointRow(
+                            icon = Icons.Rounded.Schedule,
+                            title = "Rotasi Config 30 Hari",
+                            description = "WireGuard dari vpn.ub.ac.id wajib diperbarui tiap 30 hari."
+                        )
 
-                    HorizontalDivider(
-                        color = Color(0xFFF5EFEA),
-                        thickness = 1.dp
-                    )
+                        HorizontalDivider(
+                            color = Color(0xFFF5EFEA),
+                            thickness = 1.dp
+                        )
 
-                    NoticePointRow(
-                        icon = Icons.Rounded.VerifiedUser,
-                        title = "Split-Tunnel Khusus Brone",
-                        description = "Hanya trafik brone.ub.ac.id lewat jalur kampus; aplikasi lain tetap normal."
-                    )
+                        NoticePointRow(
+                            icon = Icons.Rounded.VerifiedUser,
+                            title = "Split-Tunnel Khusus Brone",
+                            description = "Hanya trafik brone.ub.ac.id lewat jalur kampus; aplikasi lain tetap normal."
+                        )
+                    }
                 }
             }
 
@@ -187,11 +272,15 @@ fun NoticeScreen(
             }
 
             Surface(
+                onClick = { onContinue(hideNoticeChecked) },
+                interactionSource = ackInteractionSource,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .clip(CircleShape)
-                    .clickable { onContinue(hideNoticeChecked) },
+                    .graphicsLayer {
+                        scaleX = ackScaleState.value
+                        scaleY = ackScaleState.value
+                    },
                 shape = CircleShape,
                 color = CharcoalDark,
                 shadowElevation = 4.dp
@@ -213,6 +302,10 @@ fun NoticeScreen(
                         modifier = Modifier
                             .align(Alignment.CenterEnd)
                             .size(40.dp)
+                            .graphicsLayer {
+                                scaleX = ackBadgeScaleState.value
+                                scaleY = ackBadgeScaleState.value
+                            }
                             .clip(CircleShape)
                             .background(VibrantOrange),
                         contentAlignment = Alignment.Center
