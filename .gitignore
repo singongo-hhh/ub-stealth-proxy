@@ -9,3 +9,12 @@
 /dist/
 *.test
 *.out
+
+# Android build artifacts & local config
+android/.gradle/
+android/build/
+android/app/build/
+android/**/jniLibs/**/*.so
+*.apk
+*.aab
+local.properties
