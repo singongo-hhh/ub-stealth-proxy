@@ -19,3 +19,6 @@ android/**/jniLibs/**/*.h
 *.apk
 *.aab
 local.properties
+
+# Rust engine build artifacts
+rust-engine/target/

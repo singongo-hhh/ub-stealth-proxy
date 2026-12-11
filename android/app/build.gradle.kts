@@ -14,6 +14,10 @@ android {
         targetSdk = 35
         versionCode = 4
         versionName = "1.3.4"
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     buildTypes {
@@ -41,6 +45,28 @@ android {
             useLegacyPackaging = true
         }
     }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.srcDirs("src/main/jniLibs")
+        }
+    }
+}
+
+tasks.register<Exec>("buildRustEngine") {
+    group = "build"
+    description = "Compile rust-engine (boringtun + JNI) into libubstealth.so for arm64-v8a and armeabi-v7a"
+    workingDir = file("../../rust-engine")
+    environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
+    commandLine(
+        "cargo",
+        "ndk",
+        "-t", "arm64-v8a",
+        "-t", "armeabi-v7a",
+        "-o", "../android/app/src/main/jniLibs",
+        "build",
+        "--release",
+    )
 }
 
 dependencies {

@@ -190,6 +190,11 @@ class TunnelManager(private val context: Context) {
     private external fun nativeStartTunnel(confPath: String, listenAddr: String): String
     private external fun nativeStopTunnel()
 
+    external fun startTunnel(confPath: String, tunFd: Int, vpnService: Any?): String
+    external fun stopTunnel()
+    external fun getStatus(): String
+    external fun isRunning(): Boolean
+
     companion object {
         const val DEFAULT_LISTEN_ADDR = "127.0.0.1:18081"
         private const val LEGACY_CONFIG_FILE_NAME = "active.conf"
@@ -198,9 +203,9 @@ class TunnelManager(private val context: Context) {
 
         init {
             try {
-                System.loadLibrary("wireproxy")
+                System.loadLibrary("ubstealth")
             } catch (e: UnsatisfiedLinkError) {
-                loadError = e.message ?: "Gagal memuat native library libwireproxy.so"
+                loadError = e.message ?: "Gagal memuat native library libubstealth.so"
             }
         }
     }
