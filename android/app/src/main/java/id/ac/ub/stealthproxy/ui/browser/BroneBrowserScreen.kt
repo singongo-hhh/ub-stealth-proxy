@@ -8,6 +8,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Environment
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
@@ -17,11 +18,11 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -31,15 +32,18 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -50,12 +54,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -64,36 +71,37 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -120,6 +128,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.webkit.ProxyConfig
@@ -134,6 +143,7 @@ import id.ac.ub.stealthproxy.TunnelState
 import id.ac.ub.stealthproxy.ui.theme.CardBorder
 import id.ac.ub.stealthproxy.ui.theme.CardWhite
 import id.ac.ub.stealthproxy.ui.theme.CharcoalDark
+import id.ac.ub.stealthproxy.ui.theme.PlusJakartaSans
 import id.ac.ub.stealthproxy.ui.theme.SoftOrangeTint
 import id.ac.ub.stealthproxy.ui.theme.VibrantOrange
 import id.ac.ub.stealthproxy.ui.theme.WarmInk
@@ -150,6 +160,20 @@ private data class WebErrorState(
     val errorCode: Int,
     val description: String
 )
+
+private class BrowserTab(
+    val id: Long,
+    initialUrl: String,
+    val webView: WebView
+) {
+    var title by mutableStateOf(extractDisplayHost(initialUrl))
+    var url by mutableStateOf(initialUrl)
+    var loadProgress by mutableIntStateOf(0)
+    var canGoBack by mutableStateOf(false)
+    var canGoForward by mutableStateOf(false)
+    var pageError by mutableStateOf<WebErrorState?>(null)
+    var hasLoadedInitialUrl by mutableStateOf(false)
+}
 
 fun isDirectPortalUrl(url: String): Boolean {
     val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull()
@@ -221,58 +245,33 @@ fun BroneBrowserScreen(
     val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
     val proxySupported = remember { WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE) }
 
-    var activeUrl by remember(initialUrl) { mutableStateOf(initialUrl) }
-    var urlDraft by remember(initialUrl) { mutableStateOf(initialUrl) }
     var isEditingUrl by remember { mutableStateOf(false) }
-    var loadProgress by remember { mutableIntStateOf(0) }
-    var canGoBack by remember { mutableStateOf(false) }
-    var canGoForward by remember { mutableStateOf(false) }
-    var pageError by remember { mutableStateOf<WebErrorState?>(null) }
-    var menuExpanded by remember { mutableStateOf(false) }
     var isControlCollapsed by remember { mutableStateOf(false) }
+    var isDockedRight by remember { mutableStateOf(true) }
     var isTopBarVisible by remember { mutableStateOf(true) }
     var hasShownDragHint by remember { mutableStateOf(false) }
     var isDraggingPill by remember { mutableStateOf(false) }
     var containerWidthPx by remember { mutableIntStateOf(0) }
     var collapsedPillWidthPx by remember { mutableIntStateOf(0) }
     var blockedExternalUrl by remember { mutableStateOf<String?>(null) }
+    var showTabsSheet by remember { mutableStateOf(false) }
+
+    var nextTabId by remember { mutableLongStateOf(1L) }
+    val tabs = remember { mutableStateListOf<BrowserTab>() }
+    var activeTabId by remember { mutableLongStateOf(0L) }
+    var urlDraft by remember(initialUrl) { mutableStateOf(initialUrl) }
+    var appliedProxyState by remember { mutableStateOf<Boolean?>(null) }
 
     val pillOffsetX = remember { Animatable(0f) }
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
 
-    LaunchedEffect(isControlCollapsed) {
-        if (isControlCollapsed) {
-            if (!hasShownDragHint) {
-                hasShownDragHint = true
-                delay(120)
-                val nudgePx = with(density) { -28.dp.toPx() }
-                pillOffsetX.animateTo(nudgePx, animationSpec = tween(durationMillis = 220))
-                pillOffsetX.animateTo(
-                    targetValue = 0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessMediumLow
-                    )
-                )
-            }
-        } else {
-            isDraggingPill = false
-            pillOffsetX.snapTo(0f)
-        }
-    }
-
-    var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var appliedProxyState by remember { mutableStateOf<Boolean?>(null) }
-    var hasLoadedInitialUrl by remember(initialUrl) { mutableStateOf(false) }
-
     val latestTunnelState by rememberUpdatedState(tunnelState)
     val latestOnShowFileChooser by rememberUpdatedState(onShowFileChooser)
+    val latestActiveTabId by rememberUpdatedState(activeTabId)
+    val latestIsEditingUrl by rememberUpdatedState(isEditingUrl)
     val focusRequester = remember { FocusRequester() }
-
-    val isDirectMode = isDirectPortalUrl(activeUrl)
-    val shouldUseProxy = tunnelState is TunnelState.Connected && !isDirectMode
 
     fun syncProxyController(useProxy: Boolean, onReady: () -> Unit) {
         if (!proxySupported) {
@@ -310,22 +309,266 @@ fun BroneBrowserScreen(
         }
     }
 
-    fun loadWithProxySync(targetUrl: String) {
-        val wv = webViewRef ?: return
+    fun createBrowserTab(startUrl: String): BrowserTab {
+        val tabId = nextTabId++
+        lateinit var tabRef: BrowserTab
+        val webView = WebView(context).apply {
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                allowFileAccess = true
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                builtInZoomControls = true
+                displayZoomControls = false
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                userAgentString = userAgentString.orEmpty()
+                    .replace("; wv)", ")")
+                    .replace("; wv", "")
+            }
+
+            val webViewInstance = this
+            CookieManager.getInstance().apply {
+                setAcceptCookie(true)
+                setAcceptThirdPartyCookies(webViewInstance, true)
+            }
+
+            setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+                handleDownload(context, url, contentDisposition, mimeType)
+            }
+
+            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                if (tabId != latestActiveTabId) return@setOnScrollChangeListener
+                if (scrollY <= 16) {
+                    isTopBarVisible = true
+                } else if (scrollY - oldScrollY > 12 && !latestIsEditingUrl) {
+                    isTopBarVisible = false
+                } else if (oldScrollY - scrollY > 12) {
+                    isTopBarVisible = true
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    tabRef.loadProgress = newProgress
+                }
+
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    val cleaned = title?.trim()
+                    if (!cleaned.isNullOrBlank()) {
+                        tabRef.title = cleaned
+                    }
+                }
+
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    return latestOnShowFileChooser(filePathCallback, fileChooserParams)
+                }
+            }
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    if (request == null || !request.isForMainFrame) return false
+                    val targetUrl = request.url?.toString().orEmpty()
+                    if (targetUrl.isBlank()) return false
+
+                    if (!targetUrl.startsWith("http://", ignoreCase = true) &&
+                        !targetUrl.startsWith("https://", ignoreCase = true)
+                    ) {
+                        if (isAllowedUbUrl(targetUrl)) {
+                            return false
+                        }
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                        }
+                        return true
+                    }
+
+                    if (!isAllowedUbUrl(targetUrl)) {
+                        blockedExternalUrl = targetUrl
+                        return true
+                    }
+
+                    val targetShouldUseProxy =
+                        latestTunnelState is TunnelState.Connected && !isDirectPortalUrl(targetUrl)
+
+                    if (targetShouldUseProxy != appliedProxyState) {
+                        tabRef.url = targetUrl
+                        if (tabId == latestActiveTabId && !latestIsEditingUrl) {
+                            urlDraft = targetUrl
+                        }
+                        tabRef.pageError = null
+                        syncProxyController(targetShouldUseProxy) {
+                            view?.loadUrl(targetUrl)
+                        }
+                        return true
+                    }
+
+                    return false
+                }
+
+                override fun onPageStarted(
+                    view: WebView?,
+                    url: String?,
+                    favicon: Bitmap?
+                ) {
+                    if (tabId == latestActiveTabId) {
+                        isTopBarVisible = true
+                    }
+                    if (!url.isNullOrBlank() && url != "about:blank") {
+                        tabRef.url = url
+                        if (tabId == latestActiveTabId && !latestIsEditingUrl) {
+                            urlDraft = url
+                        }
+                        tabRef.pageError = null
+                    }
+                    tabRef.canGoBack = view?.canGoBack() ?: false
+                    tabRef.canGoForward = view?.canGoForward() ?: false
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    tabRef.loadProgress = 100
+                    if (!url.isNullOrBlank() && url != "about:blank") {
+                        tabRef.url = url
+                        if (tabId == latestActiveTabId && !latestIsEditingUrl) {
+                            urlDraft = url
+                        }
+                    }
+                    val pageTitle = view?.title?.trim()
+                    if (!pageTitle.isNullOrBlank()) {
+                        tabRef.title = pageTitle
+                    } else if (!url.isNullOrBlank()) {
+                        tabRef.title = extractDisplayHost(url)
+                    }
+                    tabRef.canGoBack = view?.canGoBack() ?: false
+                    tabRef.canGoForward = view?.canGoForward() ?: false
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    if (request?.isForMainFrame == true) {
+                        view?.stopLoading()
+                        view?.visibility = View.GONE
+                        tabRef.pageError = WebErrorState(
+                            url = request.url?.toString() ?: tabRef.url,
+                            errorCode = error?.errorCode ?: -1,
+                            description = error?.description?.toString().orEmpty()
+                        )
+                    }
+                }
+            }
+        }
+        tabRef = BrowserTab(id = tabId, initialUrl = startUrl, webView = webView)
+        tabs.add(tabRef)
+        return tabRef
+    }
+
+    remember(initialUrl) {
+        if (tabs.isEmpty()) {
+            val first = createBrowserTab(initialUrl)
+            activeTabId = first.id
+            urlDraft = first.url
+        }
+        true
+    }
+
+    val activeTab = tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+    val activeUrl = activeTab.url
+    val loadProgress = activeTab.loadProgress
+    val canGoBack = activeTab.canGoBack
+    val canGoForward = activeTab.canGoForward
+    val pageError = activeTab.pageError
+
+    fun loadWithProxySync(targetUrl: String, tab: BrowserTab = activeTab) {
         val normalized = normalizeInputUrl(targetUrl)
         if (!isAllowedUbUrl(normalized)) {
             blockedExternalUrl = normalized
             return
         }
-        activeUrl = normalized
-        urlDraft = normalized
-        pageError = null
+        tab.url = normalized
+        if (tab.id == activeTabId) {
+            urlDraft = normalized
+        }
+        tab.pageError = null
         val targetUseProxy = latestTunnelState is TunnelState.Connected && !isDirectPortalUrl(normalized)
         syncProxyController(targetUseProxy) {
-            hasLoadedInitialUrl = true
-            wv.loadUrl(normalized)
+            tab.hasLoadedInitialUrl = true
+            tab.webView.loadUrl(normalized)
         }
     }
+
+    fun selectTab(tabId: Long) {
+        val target = tabs.firstOrNull { it.id == tabId } ?: return
+        activeTabId = target.id
+        urlDraft = target.url
+        isEditingUrl = false
+        isTopBarVisible = true
+        showTabsSheet = false
+    }
+
+    fun openNewTab() {
+        val created = createBrowserTab(BRONE_HOME_URL)
+        activeTabId = created.id
+        urlDraft = created.url
+        isEditingUrl = false
+        isTopBarVisible = true
+        showTabsSheet = false
+    }
+
+    fun closeTab(tabId: Long) {
+        val idx = tabs.indexOfFirst { it.id == tabId }
+        if (idx < 0) return
+        val removed = tabs.removeAt(idx)
+        removed.webView.apply {
+            stopLoading()
+            (parent as? ViewGroup)?.removeView(this)
+            destroy()
+        }
+        if (tabs.isEmpty()) {
+            val fresh = createBrowserTab(BRONE_HOME_URL)
+            activeTabId = fresh.id
+            urlDraft = fresh.url
+            isTopBarVisible = true
+        } else if (activeTabId == tabId) {
+            val next = tabs[(idx - 1).coerceAtLeast(0)]
+            activeTabId = next.id
+            urlDraft = next.url
+            isTopBarVisible = true
+        }
+    }
+
+    LaunchedEffect(isControlCollapsed) {
+        if (isControlCollapsed) {
+            if (!hasShownDragHint) {
+                hasShownDragHint = true
+                delay(120)
+                val nudgePx = with(density) { (if (isDockedRight) -28.dp else 28.dp).toPx() }
+                pillOffsetX.animateTo(nudgePx, animationSpec = tween(durationMillis = 220))
+                pillOffsetX.animateTo(
+                    targetValue = 0f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+            }
+        } else {
+            isDraggingPill = false
+            pillOffsetX.snapTo(0f)
+        }
+    }
+
+    val isDirectMode = isDirectPortalUrl(activeUrl)
+    val shouldUseProxy = tunnelState is TunnelState.Connected && !isDirectMode
 
     LaunchedEffect(isEditingUrl) {
         if (isEditingUrl) {
@@ -333,34 +576,33 @@ fun BroneBrowserScreen(
         }
     }
 
-    // Keep ProxyController synchronized whenever tunnelState or target URL mode changes.
-    LaunchedEffect(shouldUseProxy, tunnelState, webViewRef, initialUrl) {
-        val wv = webViewRef ?: return@LaunchedEffect
-        val waitingTunnelForBrone = !isDirectPortalUrl(activeUrl) && tunnelState is TunnelState.Connecting
+    // Keep ProxyController synchronized whenever tunnelState or active tab changes.
+    LaunchedEffect(shouldUseProxy, tunnelState, activeTab.id) {
+        val waitingTunnelForBrone = !isDirectPortalUrl(activeTab.url) && tunnelState is TunnelState.Connecting
 
-        if (waitingTunnelForBrone && !hasLoadedInitialUrl) {
+        if (waitingTunnelForBrone && !activeTab.hasLoadedInitialUrl) {
             return@LaunchedEffect
         }
 
         val previousProxyState = appliedProxyState
         syncProxyController(shouldUseProxy) {
-            if (!hasLoadedInitialUrl) {
-                hasLoadedInitialUrl = true
-                wv.loadUrl(activeUrl)
-            } else if (previousProxyState != shouldUseProxy && !isDirectPortalUrl(activeUrl) && shouldUseProxy) {
-                pageError = null
-                wv.reload()
+            if (!activeTab.hasLoadedInitialUrl) {
+                activeTab.hasLoadedInitialUrl = true
+                activeTab.webView.loadUrl(activeTab.url)
+            } else if (previousProxyState != shouldUseProxy && !isDirectPortalUrl(activeTab.url) && shouldUseProxy) {
+                activeTab.pageError = null
+                activeTab.webView.reload()
             }
         }
     }
 
     BackHandler {
-        val wv = webViewRef
         when {
+            showTabsSheet -> showTabsSheet = false
             isEditingUrl -> isEditingUrl = false
-            wv != null && wv.canGoBack() -> {
-                pageError = null
-                wv.goBack()
+            activeTab.webView.canGoBack() -> {
+                activeTab.pageError = null
+                activeTab.webView.goBack()
             }
             else -> onBackToDashboard()
         }
@@ -368,11 +610,14 @@ fun BroneBrowserScreen(
 
     DisposableEffect(Unit) {
         onDispose {
-            webViewRef?.apply {
-                stopLoading()
-                destroy()
+            tabs.forEach { tab ->
+                tab.webView.apply {
+                    stopLoading()
+                    (parent as? ViewGroup)?.removeView(this)
+                    destroy()
+                }
             }
-            webViewRef = null
+            tabs.clear()
         }
     }
 
@@ -534,8 +779,8 @@ fun BroneBrowserScreen(
                         IconButton(
                             onClick = {
                                 isEditingUrl = false
-                                pageError = null
-                                val current = webViewRef?.url?.takeIf { it.isNotBlank() } ?: activeUrl
+                                activeTab.pageError = null
+                                val current = activeTab.webView.url?.takeIf { it.isNotBlank() } ?: activeUrl
                                 loadWithProxySync(current)
                             },
                             modifier = Modifier.size(38.dp)
@@ -580,148 +825,27 @@ fun BroneBrowserScreen(
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
-                        WebView(ctx).apply {
-                            settings.apply {
-                                javaScriptEnabled = true
-                                domStorageEnabled = true
-                                allowFileAccess = true
-                                useWideViewPort = true
-                                loadWithOverviewMode = true
-                                builtInZoomControls = true
-                                displayZoomControls = false
-                                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                                userAgentString = userAgentString.orEmpty()
-                                    .replace("; wv)", ")")
-                                    .replace("; wv", "")
-                            }
-
-                            val webViewInstance = this
-                            CookieManager.getInstance().apply {
-                                setAcceptCookie(true)
-                                setAcceptThirdPartyCookies(webViewInstance, true)
-                            }
-
-                            setDownloadListener { url, _, contentDisposition, mimeType, _ ->
-                                handleDownload(ctx, url, contentDisposition, mimeType)
-                            }
-
-                            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-                                if (scrollY <= 16) {
-                                    isTopBarVisible = true
-                                } else if (scrollY - oldScrollY > 12 && !isEditingUrl) {
-                                    isTopBarVisible = false
-                                } else if (oldScrollY - scrollY > 12) {
-                                    isTopBarVisible = true
-                                }
-                            }
-
-                            webChromeClient = object : WebChromeClient() {
-                                override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                                    loadProgress = newProgress
-                                }
-
-                                override fun onShowFileChooser(
-                                    webView: WebView?,
-                                    filePathCallback: ValueCallback<Array<Uri>>?,
-                                    fileChooserParams: FileChooserParams?
-                                ): Boolean {
-                                    return latestOnShowFileChooser(filePathCallback, fileChooserParams)
-                                }
-                            }
-
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(
-                                    view: WebView?,
-                                    request: WebResourceRequest?
-                                ): Boolean {
-                                    if (request == null || !request.isForMainFrame) return false
-                                    val targetUrl = request.url?.toString().orEmpty()
-                                    if (targetUrl.isBlank()) return false
-
-                                    if (!targetUrl.startsWith("http://", ignoreCase = true) &&
-                                        !targetUrl.startsWith("https://", ignoreCase = true)
-                                    ) {
-                                        if (isAllowedUbUrl(targetUrl)) {
-                                            return false
-                                        }
-                                        runCatching {
-                                            ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                                        }
-                                        return true
-                                    }
-
-                                    if (!isAllowedUbUrl(targetUrl)) {
-                                        blockedExternalUrl = targetUrl
-                                        return true
-                                    }
-
-                                    val targetShouldUseProxy =
-                                        latestTunnelState is TunnelState.Connected && !isDirectPortalUrl(targetUrl)
-
-                                    if (targetShouldUseProxy != appliedProxyState) {
-                                        activeUrl = targetUrl
-                                        urlDraft = targetUrl
-                                        pageError = null
-                                        syncProxyController(targetShouldUseProxy) {
-                                            view?.loadUrl(targetUrl)
-                                        }
-                                        return true
-                                    }
-
-                                    return false
-                                }
-
-                                override fun onPageStarted(
-                                    view: WebView?,
-                                    url: String?,
-                                    favicon: Bitmap?
-                                ) {
-                                    isTopBarVisible = true
-                                    if (!url.isNullOrBlank() && url != "about:blank") {
-                                        activeUrl = url
-                                        if (!isEditingUrl) {
-                                            urlDraft = url
-                                        }
-                                        pageError = null
-                                    }
-                                    canGoBack = view?.canGoBack() ?: false
-                                    canGoForward = view?.canGoForward() ?: false
-                                }
-
-                                override fun onPageFinished(view: WebView?, url: String?) {
-                                    loadProgress = 100
-                                    if (!url.isNullOrBlank() && url != "about:blank") {
-                                        activeUrl = url
-                                        if (!isEditingUrl) {
-                                            urlDraft = url
-                                        }
-                                    }
-                                    canGoBack = view?.canGoBack() ?: false
-                                    canGoForward = view?.canGoForward() ?: false
-                                }
-
-                                override fun onReceivedError(
-                                    view: WebView?,
-                                    request: WebResourceRequest?,
-                                    error: WebResourceError?
-                                ) {
-                                    if (request?.isForMainFrame == true) {
-                                        view?.stopLoading()
-                                        view?.visibility = View.GONE
-                                        pageError = WebErrorState(
-                                            url = request.url?.toString() ?: activeUrl,
-                                            errorCode = error?.errorCode ?: -1,
-                                            description = error?.description?.toString().orEmpty()
-                                        )
-                                    }
-                                }
-                            }
-
-                            webViewRef = this
+                        FrameLayout(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
                         }
                     },
-                    update = { wv ->
-                        wv.visibility = if (pageError != null) View.GONE else View.VISIBLE
+                    update = { container ->
+                        val activeWv = activeTab.webView
+                        if (container.childCount != 1 || container.getChildAt(0) !== activeWv) {
+                            container.removeAllViews()
+                            (activeWv.parent as? ViewGroup)?.removeView(activeWv)
+                            container.addView(
+                                activeWv,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+                        activeWv.visibility = if (pageError != null) View.GONE else View.VISIBLE
                     }
                 )
 
@@ -730,7 +854,7 @@ fun BroneBrowserScreen(
                     NativeWebErrorView(
                         message = formatWebErrorMessage(currentError, tunnelState),
                         onRetry = {
-                            pageError = null
+                            activeTab.pageError = null
                             if (!isDirectPortalUrl(currentError.url) && tunnelState !is TunnelState.Connected) {
                                 onReconnectTunnel()
                             } else {
@@ -743,7 +867,7 @@ fun BroneBrowserScreen(
 
                 androidx.compose.animation.AnimatedVisibility(
                     visible = currentError == null &&
-                        !hasLoadedInitialUrl &&
+                        !activeTab.hasLoadedInitialUrl &&
                         !isDirectMode &&
                         tunnelState is TunnelState.Connecting,
                     enter = fadeIn(animationSpec = tween(200)),
@@ -785,12 +909,15 @@ fun BroneBrowserScreen(
             }
         }
 
-        // Collapsible + Horizontally Draggable Floating Dark Control Bar
-        val minCollapsedOffsetX = if (containerWidthPx > 0 && collapsedPillWidthPx > 0) {
-            -(containerWidthPx - collapsedPillWidthPx).coerceAtLeast(0).toFloat()
+        // Anchored-Edge Collapsible + Horizontally Draggable Floating Dark Control Bar
+        val maxTravelPx = if (containerWidthPx > 0 && collapsedPillWidthPx > 0) {
+            (containerWidthPx - collapsedPillWidthPx).coerceAtLeast(0).toFloat()
         } else {
             0f
         }
+        val minDragX = if (isDockedRight) -maxTravelPx else 0f
+        val maxDragX = if (isDockedRight) 0f else maxTravelPx
+
         val pillDragScaleState = animateFloatAsState(
             targetValue = if (isControlCollapsed && isDraggingPill) 1.04f else 1f,
             animationSpec = spring(
@@ -799,25 +926,13 @@ fun BroneBrowserScreen(
             ),
             label = "pillDragScale"
         )
-        val isDockedLeft by remember(minCollapsedOffsetX) {
-            derivedStateOf {
-                minCollapsedOffsetX < 0f && pillOffsetX.value < minCollapsedOffsetX / 2f
-            }
-        }
-        val expandChevronRotationState = animateFloatAsState(
-            targetValue = if (isDockedLeft) 180f else 0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessMedium
-            ),
-            label = "expandChevronRotation"
-        )
 
-        LaunchedEffect(minCollapsedOffsetX, isControlCollapsed) {
-            if (isControlCollapsed && !isDraggingPill && minCollapsedOffsetX < 0f && pillOffsetX.value < minCollapsedOffsetX) {
-                pillOffsetX.snapTo(minCollapsedOffsetX)
-            }
-        }
+        val pillSpringSpec = spring<androidx.compose.ui.unit.IntSize>(
+            dampingRatio = 0.84f,
+            stiffness = 500f
+        )
+        val anchorHorizontal = if (isDockedRight) Alignment.End else Alignment.Start
+        val anchorContentAlign = if (isDockedRight) Alignment.CenterEnd else Alignment.CenterStart
 
         Box(
             modifier = Modifier
@@ -829,23 +944,22 @@ fun BroneBrowserScreen(
         ) {
             Surface(
                 modifier = Modifier
-                    .align(if (isControlCollapsed) Alignment.BottomEnd else Alignment.BottomCenter)
+                    .align(if (isDockedRight) Alignment.BottomEnd else Alignment.BottomStart)
                     .then(
                         if (isControlCollapsed) {
                             Modifier
-                                .onSizeChanged { collapsedPillWidthPx = it.width }
                                 .offset { IntOffset(pillOffsetX.value.roundToInt(), 0) }
                                 .graphicsLayer {
                                     scaleX = pillDragScaleState.value
                                     scaleY = pillDragScaleState.value
                                 }
-                                .pointerInput(minCollapsedOffsetX) {
+                                .pointerInput(isDockedRight, maxTravelPx) {
                                     detectHorizontalDragGestures(
                                         onDragStart = { isDraggingPill = true },
                                         onHorizontalDrag = { _, dragAmount ->
                                             coroutineScope.launch {
                                                 val next = (pillOffsetX.value + dragAmount)
-                                                    .coerceIn(minCollapsedOffsetX, 0f)
+                                                    .coerceIn(minDragX, maxDragX)
                                                 pillOffsetX.snapTo(next)
                                             }
                                         },
@@ -853,32 +967,55 @@ fun BroneBrowserScreen(
                                             isDraggingPill = false
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             coroutineScope.launch {
-                                                val snapTarget = if (pillOffsetX.value < minCollapsedOffsetX / 2f) {
-                                                    minCollapsedOffsetX
-                                                } else {
-                                                    0f
+                                                val shouldCrossToLeft =
+                                                    isDockedRight && maxTravelPx > 0f && pillOffsetX.value < -maxTravelPx / 2f
+                                                val shouldCrossToRight =
+                                                    !isDockedRight && maxTravelPx > 0f && pillOffsetX.value > maxTravelPx / 2f
+                                                when {
+                                                    shouldCrossToLeft -> {
+                                                        pillOffsetX.animateTo(
+                                                            targetValue = -maxTravelPx,
+                                                            animationSpec = spring(
+                                                                dampingRatio = 0.84f,
+                                                                stiffness = 500f
+                                                            )
+                                                        )
+                                                        isDockedRight = false
+                                                        pillOffsetX.snapTo(0f)
+                                                    }
+                                                    shouldCrossToRight -> {
+                                                        pillOffsetX.animateTo(
+                                                            targetValue = maxTravelPx,
+                                                            animationSpec = spring(
+                                                                dampingRatio = 0.84f,
+                                                                stiffness = 500f
+                                                            )
+                                                        )
+                                                        isDockedRight = true
+                                                        pillOffsetX.snapTo(0f)
+                                                    }
+                                                    else -> {
+                                                        pillOffsetX.animateTo(
+                                                            targetValue = 0f,
+                                                            animationSpec = spring(
+                                                                dampingRatio = 0.84f,
+                                                                stiffness = 500f
+                                                            )
+                                                        )
+                                                    }
                                                 }
-                                                pillOffsetX.animateTo(
-                                                    targetValue = snapTarget,
-                                                    animationSpec = spring(
-                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                        stiffness = Spring.StiffnessMedium
-                                                    )
-                                                )
                                             }
                                         },
                                         onDragCancel = {
                                             isDraggingPill = false
                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             coroutineScope.launch {
-                                                val snapTarget = if (pillOffsetX.value < minCollapsedOffsetX / 2f) {
-                                                    minCollapsedOffsetX
-                                                } else {
-                                                    0f
-                                                }
                                                 pillOffsetX.animateTo(
-                                                    targetValue = snapTarget,
-                                                    animationSpec = spring()
+                                                    targetValue = 0f,
+                                                    animationSpec = spring(
+                                                        dampingRatio = 0.84f,
+                                                        stiffness = 500f
+                                                    )
                                                 )
                                             }
                                         }
@@ -887,202 +1024,182 @@ fun BroneBrowserScreen(
                         } else {
                             Modifier
                         }
-                    )
-                    .animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
                     ),
                 color = CharcoalDark,
                 shape = RoundedCornerShape(50),
                 shadowElevation = 8.dp
             ) {
-                if (isControlCollapsed) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Box(contentAlignment = anchorContentAlign) {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = isControlCollapsed,
+                        enter = expandHorizontally(
+                            animationSpec = pillSpringSpec,
+                            expandFrom = anchorHorizontal
+                        ) + fadeIn(animationSpec = tween(durationMillis = 160, delayMillis = 50)),
+                        exit = shrinkHorizontally(
+                            animationSpec = pillSpringSpec,
+                            shrinkTowards = anchorHorizontal
+                        ) + fadeOut(animationSpec = tween(durationMillis = 110))
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.DragIndicator,
-                            contentDescription = "Geser pill",
-                            tint = Color(0xFF9CA3AF),
+                        Row(
                             modifier = Modifier
-                                .padding(start = 6.dp)
-                                .size(18.dp)
-                        )
-
-                        IconButton(
-                            onClick = { isControlCollapsed = false },
-                            modifier = Modifier.size(38.dp)
+                                .onSizeChanged { collapsedPillWidthPx = it.width }
+                                .padding(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ChevronLeft,
-                                contentDescription = "Perluas Menu",
-                                tint = BroneAccentOrange,
+                                imageVector = Icons.Rounded.DragIndicator,
+                                contentDescription = "Geser pill",
+                                tint = Color(0xFF9CA3AF),
                                 modifier = Modifier
-                                    .size(22.dp)
-                                    .graphicsLayer {
-                                        rotationZ = expandChevronRotationState.value
-                                    }
+                                    .padding(start = 6.dp)
+                                    .size(18.dp)
                             )
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IconButton(
-                            onClick = {
-                                pageError = null
-                                webViewRef?.goBack()
-                            },
-                            enabled = canGoBack,
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                                contentDescription = "Kembali",
-                                tint = if (canGoBack) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
 
-                        IconButton(
-                            onClick = {
-                                pageError = null
-                                webViewRef?.goForward()
-                            },
-                            enabled = canGoForward,
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                contentDescription = "Maju",
-                                tint = if (canGoForward) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        IconButton(
-                            onClick = {
-                                pageError = null
-                                val current = webViewRef?.url?.takeIf { it.isNotBlank() } ?: activeUrl
-                                loadWithProxySync(current)
-                            },
-                            modifier = Modifier.size(42.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Refresh,
-                                contentDescription = "Muat Ulang",
-                                tint = Color(0xFFFAF7F4),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-
-                        Surface(
-                            onClick = onBackToDashboard,
-                            color = BroneAccentOrange,
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            IconButton(
+                                onClick = { isControlCollapsed = false },
+                                modifier = Modifier.size(38.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Home,
-                                    contentDescription = "Dashboard",
-                                    tint = Color.White,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                                Text(
-                                    text = "Dashboard",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold
+                                    imageVector = if (isDockedRight) {
+                                        Icons.Rounded.ChevronLeft
+                                    } else {
+                                        Icons.Rounded.ChevronRight
+                                    },
+                                    contentDescription = "Perluas Menu",
+                                    tint = BroneAccentOrange,
+                                    modifier = Modifier.size(22.dp)
                                 )
                             }
                         }
+                    }
 
-                        Box {
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = !isControlCollapsed,
+                        enter = expandHorizontally(
+                            animationSpec = pillSpringSpec,
+                            expandFrom = anchorHorizontal
+                        ) + fadeIn(animationSpec = tween(durationMillis = 160, delayMillis = 50)),
+                        exit = shrinkHorizontally(
+                            animationSpec = pillSpringSpec,
+                            shrinkTowards = anchorHorizontal
+                        ) + fadeOut(animationSpec = tween(durationMillis = 110))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             IconButton(
-                                onClick = { menuExpanded = true },
+                                onClick = {
+                                    activeTab.pageError = null
+                                    activeTab.webView.goBack()
+                                },
+                                enabled = canGoBack,
                                 modifier = Modifier.size(40.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = "Menu Config & Tunnel",
-                                    tint = Color(0xFFFAF7F4),
-                                    modifier = Modifier.size(19.dp)
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    contentDescription = "Kembali",
+                                    tint = if (canGoBack) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
 
-                            DropdownMenu(
-                                expanded = menuExpanded,
-                                onDismissRequest = { menuExpanded = false },
-                                containerColor = CharcoalDark
+                            IconButton(
+                                onClick = {
+                                    activeTab.pageError = null
+                                    activeTab.webView.goForward()
+                                },
+                                enabled = canGoForward,
+                                modifier = Modifier.size(40.dp)
                             ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "Ganti / Update Config",
-                                            color = Color(0xFFFAF7F4),
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Description,
-                                            contentDescription = null,
-                                            tint = BroneAccentOrange
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onOpenConfigSheet()
-                                    }
-                                )
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = "Reconnect Tunnel",
-                                            color = Color(0xFFFAF7F4),
-                                            style = MaterialTheme.typography.bodyMedium
-                                        )
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Refresh,
-                                            contentDescription = null,
-                                            tint = Color(0xFF10B981)
-                                        )
-                                    },
-                                    onClick = {
-                                        menuExpanded = false
-                                        onReconnectTunnel()
-                                    }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                    contentDescription = "Maju",
+                                    tint = if (canGoForward) Color(0xFFFAF7F4) else Color(0xFFFAF7F4).copy(alpha = 0.32f),
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                        }
 
-                        IconButton(
-                            onClick = { isControlCollapsed = true },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Ciutkan Bar",
-                                tint = Color(0xFFFAF7F4).copy(alpha = 0.75f),
-                                modifier = Modifier.size(20.dp)
-                            )
+                            // Tab Counter Button
+                            IconButton(
+                                onClick = { showTabsSheet = true },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(18.dp)
+                                        .border(
+                                            width = 1.8.dp,
+                                            color = Color(0xFFFAF7F4),
+                                            shape = RoundedCornerShape(5.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "${tabs.size}",
+                                        fontFamily = PlusJakartaSans,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 11.sp,
+                                        lineHeight = 11.sp,
+                                        color = Color(0xFFFAF7F4)
+                                    )
+                                }
+                            }
+
+                            // Home / Dashboard Icon-Only Pill
+                            Surface(
+                                onClick = onBackToDashboard,
+                                color = Color(0xFFEA580C),
+                                shape = CircleShape,
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Home,
+                                        contentDescription = "Dashboard",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+
+                            // Collapse Button
+                            IconButton(
+                                onClick = { isControlCollapsed = true },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isDockedRight) {
+                                        Icons.Rounded.ChevronRight
+                                    } else {
+                                        Icons.Rounded.ChevronLeft
+                                    },
+                                    contentDescription = "Ciutkan Bar",
+                                    tint = Color(0xFFFAF7F4).copy(alpha = 0.78f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
             }
+        }
+
+        if (showTabsSheet) {
+            BrowserTabsBottomSheet(
+                tabs = tabs,
+                activeTabId = activeTab.id,
+                onDismiss = { showTabsSheet = false },
+                onNewTab = { openNewTab() },
+                onSelectTab = { selectTab(it) },
+                onCloseTab = { closeTab(it) }
+            )
         }
 
         val blockedUrl = blockedExternalUrl
@@ -1136,6 +1253,152 @@ fun BroneBrowserScreen(
                     }
                 }
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BrowserTabsBottomSheet(
+    tabs: List<BrowserTab>,
+    activeTabId: Long,
+    onDismiss: () -> Unit,
+    onNewTab: () -> Unit,
+    onSelectTab: (Long) -> Unit,
+    onCloseTab: (Long) -> Unit
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color.White,
+        contentColor = WarmInk,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Tab Aktif (${tabs.size})",
+                    fontFamily = PlusJakartaSans,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 18.sp,
+                    color = WarmInk
+                )
+
+                Surface(
+                    onClick = onNewTab,
+                    shape = CircleShape,
+                    color = Color(0xFFEA580C)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text(
+                            text = "Tab Baru",
+                            fontFamily = PlusJakartaSans,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 13.sp,
+                            color = Color.White
+                        )
+                    }
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                items(items = tabs, key = { it.id }) { tab ->
+                    val isActive = tab.id == activeTabId
+                    Surface(
+                        onClick = { onSelectTab(tab.id) },
+                        shape = RoundedCornerShape(16.dp),
+                        color = if (isActive) Color(0xFFFFF7ED) else Color(0xFFFAF7F4),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (isActive) Color(0xFFEA580C) else CardBorder
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isActive) Color(0xFFFFEDD5) else Color.White),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = if (isActive) Color(0xFFEA580C) else WarmMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = tab.title.ifBlank { extractDisplayHost(tab.url) },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = WarmInk,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = extractDisplayHost(tab.url),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = WarmMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+
+                            IconButton(
+                                onClick = { onCloseTab(tab.id) },
+                                modifier = Modifier.size(34.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Tutup Tab",
+                                    tint = WarmMuted,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
