@@ -73,15 +73,24 @@ Kamu juga selalu bisa memeriksa kode sumber atau membangun ulang `.exe` sendiri 
 
 ## Panduan Android (UB Stealth Browser — Tanpa Ikon VPN)
 
-Aplikasi Android **UB Stealth Browser** menjalankan binary userspace WireGuard (`libwireproxy.so`) secara internal dan mengarahkan trafik **khusus WebView di dalam aplikasi** melalui `ProxyController` (`127.0.0.1:18081`). Karena tidak memakai `VpnService`:
+Aplikasi Android **UB Stealth Browser** dibangun dengan antarmuka **Jetpack Compose Material 3** dan menjalankan engine userspace WireGuard melalui pustaka native JNI (`libwireproxy.so` yang dikompilasi dengan `-buildmode=c-shared` menggunakan Android NDK). Library dimuat langsung ke dalam proses aplikasi (**tanpa `execve` subproses terpisah**), sehingga kompatibel dengan pembatasan SELinux **Android 10–15+** serta mendukung *16 KB page alignment* pada Android 15. Trafik diarahkan **khusus untuk WebView di dalam aplikasi** lewat `ProxyController` (`127.0.0.1:18081`) tanpa `VpnService`:
 - Tidak ada ikon kunci VPN di status bar Android.
 - Aplikasi lain di HP tetap berjalan normal tanpa melewati terowongan UB.
+
+### Fitur Utama di Android
+
+- **Tutorial Interaktif 3 Slide:** Panduan ringkas penggunaan saat pertama kali membuka aplikasi, dilengkapi tombol **Lewati (Skip)** jika ingin langsung menuju setup.
+- **Setup `.conf` Fleksibel (Impor atau Unduh Langsung):** Pilih file `.conf` WireGuard dari penyimpanan HP **atau** gunakan mode browser bawaan untuk login dan mengunduh file `.conf` langsung dari **`vpn.ub.ac.id`** di dalam aplikasi.
+- **Browser Modern & Pintasan Cepat:** Dilengkapi **status pill** indikator koneksi real-time, **omnibox** (address bar URL & navigasi), serta **quick chips** ke layanan UB (**Brone**, **SIAM**, **Gapura**, dan **Jurnal UB**), lengkap dengan dukungan upload tugas dan unduh file/PDF.
+- **Layar Error Native Kustom:** Tampilan error khusus yang jelas ketika koneksi atau halaman gagal dimuat, dengan aksi cepat untuk mencoba ulang atau memeriksa konfigurasi `.conf`.
 
 ### Cara Instal & Menggunakan di Android
 
 1. Unduh **`ub-stealth-proxy-android-universal.apk`** dari [GitHub Releases](https://github.com/singongo-hhh/ub-stealth-proxy/releases).
 2. Buka file `.apk` tersebut di HP Android kamu; jika diminta, aktifkan izin **Install unknown apps** untuk browser/file manager yang dipakai.
-3. Siapkan file `.conf` **WireGuard (UDP)** dari `vpn.ub.ac.id` (ingat masa berlaku 30 hari).
-4. Buka aplikasi **UB Stealth Browser**, ketuk **"Import File .conf (WireGuard)"**, lalu pilih file `.conf` dari penyimpanan HP.
-5. Tunggu hingga indikator status di pojok kiri atas berwarna **hijau**, lalu gunakan pintasan cepat **Brone**, **SIAM**, atau **Gapura** (mendukung upload tugas & unduh PDF materi langsung).
-6. Jika masa berlaku config 30 hari habis, ketuk **Ganti .conf** di bar atas untuk mengimpor file baru.
+3. Buka aplikasi **UB Stealth Browser**, ikuti **tutorial 3 slide** (atau ketuk **Skip**).
+4. Pada halaman setup konfigurasi, pilih salah satu cara:
+   - **Impor File `.conf`:** Pilih file `.conf` **WireGuard (UDP)** dari `vpn.ub.ac.id` yang sudah tersimpan di HP.
+   - **Unduh Langsung dari `vpn.ub.ac.id`:** Masuk dengan akun SSO UB langsung dari dalam aplikasi untuk mengambil konfigurasi `.conf` baru.
+5. Tunggu hingga **status pill** menunjukkan koneksi aktif (hijau), lalu gunakan **omnibox** atau **quick chips** (**Brone**, **SIAM**, **Gapura**, **Jurnal UB**).
+6. Jika masa berlaku config **30 hari** habis, ketuk menu/tombol ganti `.conf` untuk mengimpor atau mengunduh ulang konfigurasi baru.
