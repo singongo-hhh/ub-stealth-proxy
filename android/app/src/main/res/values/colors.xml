@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ub_navy">#003366</color>
+    <color name="ub_gold">#FFD700</color>
+    <color name="surface_bg">#F7F9FC</color>
+    <color name="shortcut_bar_bg">#EEF2F7</color>
+    <color name="text_primary">#1A1C1E</color>
+    <color name="text_secondary">#5C6470</color>
+    <color name="status_connected">#2E7D32</color>
+    <color name="status_connecting">#F9A825</color>
+    <color name="status_error">#C62828</color>
+</resources>

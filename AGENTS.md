@@ -7,7 +7,9 @@
 ### Module Structure
 
 - `cmd/launcher/` — Application entrypoint (`main.go`): resolves `.conf`, initializes userspace WireGuard tunnel, launches local PAC HTTP server, hooks Windows Internet Settings (`AutoConfigURL`), registers signal/console close handlers, and runs the system tray UI.
-- `internal/config/` — Per-user WireGuard `.conf` discovery, validation, in-memory `[Socks5]` injection, `%APPDATA%\ub-stealth-proxy\active.conf` persistence, and native Windows `comdlg32.dll` (`GetOpenFileNameW`) file picker (`picker_windows.go`, `picker_other.go`).
+- `cmd/android-daemon/` — Android userspace WireGuard HTTP proxy daemon (`main.go`): accepts `-config` and `-listen` (`127.0.0.1:18081`), starts `internal/tunnel` HTTP proxy, prints `READY` to stdout when ready, and cleans up on `SIGINT`/`SIGTERM`.
+- `android/` — Native Android Kotlin + Material 3 + WebView browser app (`compileSdk = 35`, `minSdk = 24`, no `BIND_VPN_SERVICE`). `TunnelManager.kt` pre-resolves `Endpoint` hostnames via Android `InetAddress` (because static `CGO_ENABLED=0` Linux binaries lack `/etc/resolv.conf` on Android) before executing `libwireproxy.so` from `nativeLibraryDir`, and `MainActivity.kt` scopes traffic via `androidx.webkit` `ProxyController`.
+- `internal/config/` — Per-user WireGuard `.conf` discovery, validation, in-memory `[Socks5]` and `[http]` injection, `%APPDATA%\ub-stealth-proxy\active.conf` persistence, and native Windows `comdlg32.dll` (`GetOpenFileNameW`) file picker (`picker_windows.go`, `picker_other.go`).
 - `internal/tunnel/` — Userspace WireGuard engine wrapping `github.com/windtf/wireproxy` (formerly `github.com/whyvl/wireproxy`) to expose a local SOCKS5 listener (`127.0.0.1:10808`) entirely in memory without modifying the user's original `.conf` file.
 - `internal/pac/` — Local HTTP PAC server (`127.0.0.1:18080`, fallback `:0`) serving `/ub.pac` (`application/x-ns-proxy-autoconfig`) that routes only `ub.ac.id` and `*.ub.ac.id` through SOCKS5 and sends all other traffic `DIRECT`.
 - `internal/proxy/` — OS-specific proxy hook & cleanup (`hook_windows.go`, `hook_other.go`). On Windows, updates `HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings\AutoConfigURL` via `golang.org/x/sys/windows/registry` and calls `wininet.dll` `InternetSetOptionW` (`INTERNET_OPTION_SETTINGS_CHANGED=39`, `INTERNET_OPTION_REFRESH=37`), plus `SetConsoleCtrlHandler` for graceful cleanup.
@@ -37,6 +39,15 @@ $env:CGO_ENABLED = "0"
 $env:GOOS = "windows"
 $env:GOARCH = "amd64"
 go build -ldflags="-H windowsgui -s -w" -o ub-stealth-proxy.exe ./cmd/launcher
+
+# Android userspace daemon binaries (packaged as jniLibs/libwireproxy.so)
+$env:CGO_ENABLED = "0"
+$env:GOOS = "linux"
+$env:GOARCH = "arm64"
+go build -ldflags="-s -w" -o android/app/src/main/jniLibs/arm64-v8a/libwireproxy.so ./cmd/android-daemon
+$env:GOARCH = "arm"
+$env:GOARM = "7"
+go build -ldflags="-s -w" -o android/app/src/main/jniLibs/armeabi-v7a/libwireproxy.so ./cmd/android-daemon
 ```
 
 ---

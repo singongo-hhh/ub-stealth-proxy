@@ -15,7 +15,10 @@ Proxy WireGuard *userspace* khusus Windows untuk mengakses layanan internal Univ
 
 ## Download
 
-Unduh file `ub-stealth-proxy-windows-amd64.exe` terbaru melalui halaman Releases:
+Unduh file rilis terbaru sesuai perangkatmu melalui halaman Releases:
+
+- **Windows (`amd64`):** `ub-stealth-proxy-windows-amd64.exe`
+- **Android (`arm64-v8a` & `armeabi-v7a`):** `ub-stealth-proxy-android-universal.apk`
 
 👉 **[Download di GitHub Releases](https://github.com/singongo-hhh/ub-stealth-proxy/releases)**
 
@@ -65,3 +68,20 @@ Karena executable ini belum memiliki sertifikat *code-signing* komersial, Window
 2. Klik tombol **`Run anyway`** (atau *Tetap jalankan*).
 
 Kamu juga selalu bisa memeriksa kode sumber atau membangun ulang `.exe` sendiri dari repositori ini menggunakan Go (`CGO_ENABLED=0`).
+
+---
+
+## Panduan Android (UB Stealth Browser — Tanpa Ikon VPN)
+
+Aplikasi Android **UB Stealth Browser** menjalankan binary userspace WireGuard (`libwireproxy.so`) secara internal dan mengarahkan trafik **khusus WebView di dalam aplikasi** melalui `ProxyController` (`127.0.0.1:18081`). Karena tidak memakai `VpnService`:
+- Tidak ada ikon kunci VPN di status bar Android.
+- Aplikasi lain di HP tetap berjalan normal tanpa melewati terowongan UB.
+
+### Cara Instal & Menggunakan di Android
+
+1. Unduh **`ub-stealth-proxy-android-universal.apk`** dari [GitHub Releases](https://github.com/singongo-hhh/ub-stealth-proxy/releases).
+2. Buka file `.apk` tersebut di HP Android kamu; jika diminta, aktifkan izin **Install unknown apps** untuk browser/file manager yang dipakai.
+3. Siapkan file `.conf` **WireGuard (UDP)** dari `vpn.ub.ac.id` (ingat masa berlaku 30 hari).
+4. Buka aplikasi **UB Stealth Browser**, ketuk **"Import File .conf (WireGuard)"**, lalu pilih file `.conf` dari penyimpanan HP.
+5. Tunggu hingga indikator status di pojok kiri atas berwarna **hijau**, lalu gunakan pintasan cepat **Brone**, **SIAM**, atau **Gapura** (mendukung upload tugas & unduh PDF materi langsung).
+6. Jika masa berlaku config 30 hari habis, ketuk **Ganti .conf** di bar atas untuk mengimpor file baru.
