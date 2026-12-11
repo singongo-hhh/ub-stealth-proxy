@@ -10,9 +10,7 @@ on:
 
 jobs:
   build-and-test:
-    runs-on: windows-latest
-    env:
-      CGO_ENABLED: "0"
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -22,14 +20,25 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Run go vet
+      - name: Install Linux systray build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libayatana-appindicator3-dev
+
+      - name: Run go vet (Linux)
         run: go vet ./...
 
-      - name: Run unit tests
+      - name: Run unit tests (Linux)
         run: go test -v ./...
 
-      - name: Verify Windows GUI build
-        run: go build -ldflags="-H windowsgui -s -w" -o ub-stealth-proxy.exe ./cmd/launcher
+      - name: Verify Pure Go Windows vet and build
+        env:
+          CGO_ENABLED: "0"
+          GOOS: windows
+          GOARCH: amd64
+        run: |
+          go vet ./...
+          go build -ldflags="-H windowsgui -s -w" -o ub-stealth-proxy.exe ./cmd/launcher
 
   gitleaks:
     runs-on: ubuntu-latest

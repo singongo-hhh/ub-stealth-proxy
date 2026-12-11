@@ -1,0 +1,14 @@
+title = "ub-stealth-proxy gitleaks config"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Allow dummy WireGuard key fixtures in internal/config/parser_test.go"
+paths = [
+  '''^internal/config/parser_test\.go$''',
+]
+regexes = [
+  '''A{43}=''',
+  '''B{43}=''',
+]
