@@ -15,6 +15,7 @@ android/.gradle/
 android/build/
 android/app/build/
 android/**/jniLibs/**/*.so
+android/**/jniLibs/**/*.h
 *.apk
 *.aab
 local.properties
