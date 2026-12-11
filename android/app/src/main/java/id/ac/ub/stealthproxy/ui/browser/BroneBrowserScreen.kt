@@ -401,7 +401,7 @@ fun BroneBrowserScreen(
                     .fillMaxWidth()
                     .statusBarsPadding()
             ) {
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = isTopBarVisible || isEditingUrl || pageError != null,
                     enter = slideInVertically(animationSpec = tween(220)) { -it } +
                         expandVertically(animationSpec = tween(220), expandFrom = Alignment.Top) +
@@ -741,7 +741,7 @@ fun BroneBrowserScreen(
                     )
                 }
 
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = currentError == null &&
                         !hasLoadedInitialUrl &&
                         !isDirectMode &&
