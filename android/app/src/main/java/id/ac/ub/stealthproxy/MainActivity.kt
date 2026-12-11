@@ -20,37 +20,42 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
-import id.ac.ub.stealthproxy.ui.BrowserScreen
-import id.ac.ub.stealthproxy.ui.ConfigSetupScreen
-import id.ac.ub.stealthproxy.ui.OnboardingScreen
-import id.ac.ub.stealthproxy.ui.URL_BRONE
-import id.ac.ub.stealthproxy.ui.URL_VPN_PORTAL
+import id.ac.ub.stealthproxy.data.AppPreferences
+import id.ac.ub.stealthproxy.data.ConfigRepository
+import id.ac.ub.stealthproxy.data.ConfigStatus
+import id.ac.ub.stealthproxy.ui.browser.BRONE_HOME_URL
+import id.ac.ub.stealthproxy.ui.browser.BroneBrowserScreen
+import id.ac.ub.stealthproxy.ui.browser.VPN_PORTAL_URL
+import id.ac.ub.stealthproxy.ui.config.ConfigBottomSheet
+import id.ac.ub.stealthproxy.ui.config.PostSaveAutoOpenDialog
+import id.ac.ub.stealthproxy.ui.dashboard.DashboardScreen
+import id.ac.ub.stealthproxy.ui.notice.NoticeScreen
 import id.ac.ub.stealthproxy.ui.theme.UBStealthProxyTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-private enum class AppRoute {
-    Onboarding,
-    ConfigSetup,
-    Browser
+private sealed interface Route {
+    data object Notice : Route
+    data object Dashboard : Route
+    data class Browser(val initialUrl: String) : Route
 }
 
 class MainActivity : ComponentActivity() {
 
+    private lateinit var prefs: AppPreferences
+    private lateinit var configRepo: ConfigRepository
     private lateinit var tunnelManager: TunnelManager
-
-    private val prefs by lazy {
-        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-    }
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
 
-    private var currentRoute by mutableStateOf(AppRoute.Onboarding)
-    private var hasConfigState by mutableStateOf(false)
-    private var setupErrorMessage by mutableStateOf<String?>(null)
-    private var browserInitialUrl by mutableStateOf(URL_BRONE)
+    private var currentRoute by mutableStateOf<Route>(Route.Dashboard)
+    private lateinit var configStatusState: androidx.compose.runtime.MutableState<ConfigStatus>
+    private var autoOpenBroneState by mutableStateOf(false)
+    private var showTutorialPromptState by mutableStateOf(false)
+    private var showConfigSheet by mutableStateOf(false)
+    private var showPostSaveDialog by mutableStateOf(false)
     private var browserSessionId by mutableIntStateOf(0)
 
     private val openConfLauncher = registerForActivityResult(
@@ -58,27 +63,14 @@ class MainActivity : ComponentActivity() {
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         lifecycleScope.launch {
-            tunnelManager.saveConfigFromUri(uri)
+            configRepo.saveFromUri(uri)
                 .onSuccess {
-                    val hadConfigBefore = hasConfigState
-                    hasConfigState = true
-                    setupErrorMessage = null
-
-                    if (currentRoute != AppRoute.Browser || !hadConfigBefore) {
-                        browserInitialUrl = URL_BRONE
-                        browserSessionId++
-                        currentRoute = AppRoute.Browser
-                    }
-
-                    if (tunnelManager.state.value is TunnelState.Idle) {
-                        tunnelManager.start()
-                    } else {
-                        tunnelManager.reconnect()
-                    }
+                    configStatusState.value = configRepo.getStatus()
+                    showConfigSheet = false
+                    showPostSaveDialog = true
                 }
                 .onFailure { err ->
                     val message = err.message ?: getString(R.string.err_invalid_conf)
-                    setupErrorMessage = message
                     Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                 }
         }
@@ -103,102 +95,164 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
+        prefs = AppPreferences(applicationContext)
+        configRepo = ConfigRepository(applicationContext, prefs)
         tunnelManager = TunnelManager(applicationContext)
-        hasConfigState = tunnelManager.hasConfig()
-        val onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+
+        configStatusState = mutableStateOf(configRepo.getStatus())
+        autoOpenBroneState = prefs.autoOpenBrone
+        showTutorialPromptState = !prefs.tutorialPromptShown
 
         currentRoute = when {
-            !onboardingDone -> AppRoute.Onboarding
-            !hasConfigState -> AppRoute.ConfigSetup
-            else -> AppRoute.Browser
-        }
-
-        if (hasConfigState && currentRoute == AppRoute.Browser) {
-            lifecycleScope.launch {
-                tunnelManager.start()
+            !prefs.hideNotice -> Route.Notice
+            prefs.autoOpenBrone && configRepo.hasConfig() -> {
+                lifecycleScope.launch { tunnelManager.start() }
+                Route.Browser(BRONE_HOME_URL)
             }
+            else -> Route.Dashboard
         }
 
         setContent {
             UBStealthProxyTheme {
                 val tunnelState by tunnelManager.state.collectAsState()
 
-                when (currentRoute) {
-                    AppRoute.Onboarding -> {
-                        OnboardingScreen(
-                            onFinish = {
-                                markOnboardingDone()
-                                if (hasConfigState) {
-                                    browserInitialUrl = URL_BRONE
-                                    currentRoute = AppRoute.Browser
-                                    if (tunnelState is TunnelState.Idle) {
-                                        lifecycleScope.launch { tunnelManager.start() }
-                                    }
+                when (val route = currentRoute) {
+                    Route.Notice -> {
+                        NoticeScreen(
+                            initialHideNotice = prefs.hideNotice,
+                            onContinue = { hideNotice ->
+                                prefs.hideNotice = hideNotice
+                                currentRoute = if (prefs.autoOpenBrone && configRepo.hasConfig()) {
+                                    lifecycleScope.launch { tunnelManager.start() }
+                                    Route.Browser(BRONE_HOME_URL)
                                 } else {
-                                    currentRoute = AppRoute.ConfigSetup
+                                    Route.Dashboard
                                 }
-                            },
-                            onOpenVpnPortal = {
-                                markOnboardingDone()
-                                openVpnPortalInDirectMode()
                             }
                         )
                     }
 
-                    AppRoute.ConfigSetup -> {
-                        ConfigSetupScreen(
-                            errorMessage = setupErrorMessage,
-                            onPickConfig = {
-                                openConfLauncher.launch(arrayOf("*/*"))
+                    Route.Dashboard -> {
+                        DashboardScreen(
+                            configStatus = configStatusState.value,
+                            autoOpenBrone = autoOpenBroneState,
+                            showFreshInstallTutorialPrompt = showTutorialPromptState,
+                            onDismissTutorialPrompt = {
+                                prefs.tutorialPromptShown = true
+                                showTutorialPromptState = false
                             },
-                            onOpenVpnPortal = {
-                                openVpnPortalInDirectMode()
+                            onAcceptTutorialPrompt = {
+                                prefs.tutorialPromptShown = true
+                                showTutorialPromptState = false
                             },
-                            onOpenTutorial = {
-                                currentRoute = AppRoute.Onboarding
+                            onAutoOpenBroneChange = { enabled ->
+                                prefs.autoOpenBrone = enabled
+                                autoOpenBroneState = enabled
+                            },
+                            onOpenConfigSheet = {
+                                showConfigSheet = true
+                            },
+                            onOpenBrone = {
+                                openBroneBrowser()
                             }
                         )
                     }
 
-                    AppRoute.Browser -> {
-                        key(browserSessionId) {
-                            BrowserScreen(
+                    is Route.Browser -> {
+                        key(browserSessionId, route.initialUrl) {
+                            BroneBrowserScreen(
+                                initialUrl = route.initialUrl,
                                 tunnelState = tunnelState,
-                                hasConfig = hasConfigState,
-                                initialUrl = browserInitialUrl,
-                                onPickConfig = {
-                                    openConfLauncher.launch(arrayOf("*/*"))
+                                onBackToDashboard = {
+                                    currentRoute = Route.Dashboard
                                 },
-                                onReconnect = {
+                                onOpenConfigSheet = {
+                                    showConfigSheet = true
+                                },
+                                onReconnectTunnel = {
                                     lifecycleScope.launch {
                                         tunnelManager.reconnect()
                                     }
                                 },
-                                onOpenTutorial = {
-                                    currentRoute = AppRoute.Onboarding
-                                },
                                 onShowFileChooser = { callback, params ->
                                     launchWebFileChooser(callback, params)
-                                },
-                                onBackToSetup = {
-                                    currentRoute = AppRoute.ConfigSetup
                                 }
                             )
                         }
                     }
                 }
+
+                if (showConfigSheet) {
+                    ConfigBottomSheet(
+                        onDismiss = { showConfigSheet = false },
+                        isValidConfigText = { raw -> configRepo.isValidWireGuardText(raw) },
+                        onSaveText = { raw -> configRepo.saveFromText(raw) },
+                        onImportFileClick = {
+                            openConfLauncher.launch(arrayOf("*/*"))
+                        },
+                        onOpenVpnPortalDirect = {
+                            showConfigSheet = false
+                            openVpnPortalDirect()
+                        },
+                        onConfigSavedSuccess = {
+                            configStatusState.value = configRepo.getStatus()
+                            showConfigSheet = false
+                            showPostSaveDialog = true
+                        }
+                    )
+                }
+
+                if (showPostSaveDialog) {
+                    PostSaveAutoOpenDialog(
+                        onChooseAutoOpen = {
+                            prefs.autoOpenBrone = true
+                            autoOpenBroneState = true
+                            showPostSaveDialog = false
+                            startOrReconnectAndOpenBrone()
+                        },
+                        onChooseStayDashboard = {
+                            prefs.autoOpenBrone = false
+                            autoOpenBroneState = false
+                            showPostSaveDialog = false
+                            startOrReconnectAndOpenBrone()
+                        }
+                    )
+                }
             }
         }
     }
 
-    private fun markOnboardingDone() {
-        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
+    private fun openBroneBrowser() {
+        if (!configRepo.hasConfig()) {
+            showConfigSheet = true
+            return
+        }
+        if (tunnelManager.state.value is TunnelState.Idle ||
+            tunnelManager.state.value is TunnelState.Error
+        ) {
+            lifecycleScope.launch {
+                tunnelManager.start()
+            }
+        }
+        browserSessionId++
+        currentRoute = Route.Browser(BRONE_HOME_URL)
     }
 
-    private fun openVpnPortalInDirectMode() {
-        browserInitialUrl = URL_VPN_PORTAL
+    private fun startOrReconnectAndOpenBrone() {
+        lifecycleScope.launch {
+            if (tunnelManager.state.value is TunnelState.Idle) {
+                tunnelManager.start()
+            } else {
+                tunnelManager.reconnect()
+            }
+        }
         browserSessionId++
-        currentRoute = AppRoute.Browser
+        currentRoute = Route.Browser(BRONE_HOME_URL)
+    }
+
+    private fun openVpnPortalDirect() {
+        browserSessionId++
+        currentRoute = Route.Browser(VPN_PORTAL_URL)
     }
 
     private fun launchWebFileChooser(
@@ -234,10 +288,5 @@ class MainActivity : ComponentActivity() {
             }
         }
         super.onDestroy()
-    }
-
-    companion object {
-        private const val PREFS_NAME = "ub_stealth_prefs"
-        private const val KEY_ONBOARDING_DONE = "onboarding_done"
     }
 }

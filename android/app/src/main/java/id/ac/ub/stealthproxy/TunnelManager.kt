@@ -2,6 +2,7 @@ package id.ac.ub.stealthproxy
 
 import android.content.Context
 import android.net.Uri
+import id.ac.ub.stealthproxy.data.ConfigRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +23,8 @@ sealed interface TunnelState {
 
 class TunnelManager(private val context: Context) {
 
-    private val activeConfFile = File(context.filesDir, "active.conf")
+    private val activeConfFile = File(context.filesDir, ConfigRepository.CONFIG_FILE_NAME)
+    private val legacyConfFile = File(context.filesDir, LEGACY_CONFIG_FILE_NAME)
     private val runtimeConfFile = File(context.filesDir, "runtime.conf")
     private val mutex = Mutex()
 
@@ -32,7 +34,33 @@ class TunnelManager(private val context: Context) {
     @Volatile
     private var lastListenAddr: String = DEFAULT_LISTEN_ADDR
 
-    fun hasConfig(): Boolean = activeConfFile.exists() && activeConfFile.length() > 0L
+    init {
+        migrateLegacyConfigIfNeeded()
+    }
+
+    private fun migrateLegacyConfigIfNeeded() {
+        if ((!activeConfFile.exists() || activeConfFile.length() == 0L) &&
+            legacyConfFile.exists() && legacyConfFile.length() > 0L
+        ) {
+            runCatching {
+                legacyConfFile.copyTo(activeConfFile, overwrite = true)
+            }
+        }
+    }
+
+    private fun resolveConfigFile(): File {
+        migrateLegacyConfigIfNeeded()
+        return if (activeConfFile.exists() && activeConfFile.length() > 0L) {
+            activeConfFile
+        } else {
+            legacyConfFile
+        }
+    }
+
+    fun hasConfig(): Boolean {
+        val conf = resolveConfigFile()
+        return conf.exists() && conf.length() > 0L
+    }
 
     suspend fun saveConfigFromUri(uri: Uri): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
@@ -116,7 +144,7 @@ class TunnelManager(private val context: Context) {
     }
 
     private suspend fun prepareRuntimeConfig(): File = withContext(Dispatchers.IO) {
-        val raw = activeConfFile.readText(Charsets.UTF_8)
+        val raw = resolveConfigFile().readText(Charsets.UTF_8)
         val endpointRegex = Regex("""(?i)^(\s*Endpoint\s*=\s*)(.+?)\s*$""")
 
         val resolved = raw.lines().joinToString("\n") { line ->
@@ -164,6 +192,7 @@ class TunnelManager(private val context: Context) {
 
     companion object {
         const val DEFAULT_LISTEN_ADDR = "127.0.0.1:18081"
+        private const val LEGACY_CONFIG_FILE_NAME = "active.conf"
 
         private var loadError: String? = null
 

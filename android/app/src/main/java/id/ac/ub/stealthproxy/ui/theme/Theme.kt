@@ -1,100 +1,72 @@
 package id.ac.ub.stealthproxy.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
+import android.app.Activity
+import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
-@Immutable
-data class StatusColors(
-    val active: Color,
-    val connecting: Color,
-    val error: Color,
-    val direct: Color
+private val WarmPeachColorScheme = lightColorScheme(
+    primary = VibrantOrange,
+    onPrimary = CardWhite,
+    primaryContainer = SoftOrangeTint,
+    onPrimaryContainer = DeepOrange,
+    secondary = CharcoalDark,
+    onSecondary = CardWhite,
+    secondaryContainer = WarmPeachMid,
+    onSecondaryContainer = WarmInk,
+    tertiary = EmeraldOk,
+    onTertiary = CardWhite,
+    tertiaryContainer = EmeraldBg,
+    onTertiaryContainer = EmeraldOk,
+    background = WarmAppBg,
+    onBackground = WarmInk,
+    surface = CardWhite,
+    onSurface = WarmInk,
+    surfaceVariant = SoftOrangeTint,
+    onSurfaceVariant = WarmMuted,
+    surfaceContainerHigh = CardWhite,
+    outline = CardBorder,
+    outlineVariant = CardBorder,
+    error = CrimsonErr,
+    onError = CardWhite,
+    errorContainer = CrimsonBg,
+    onErrorContainer = CrimsonErr
 )
 
-val LocalStatusColors = staticCompositionLocalOf {
-    StatusColors(
-        active = EmeraldSuccess,
-        connecting = AmberConnecting,
-        error = CoralError,
-        direct = ElectricCyan
+fun Modifier.warmPeachBackground(): Modifier = this.background(
+    brush = Brush.verticalGradient(
+        colorStops = arrayOf(
+            0.0f to WarmPeachTop,
+            0.38f to WarmPeachMid,
+            0.78f to WarmAppBg,
+            1.0f to WarmAppBg
+        )
     )
-}
-
-private val DarkColorScheme = darkColorScheme(
-    primary = ElectricCyan,
-    onPrimary = OnElectricCyan,
-    primaryContainer = ElectricCyanContainer,
-    onPrimaryContainer = OnElectricCyanContainer,
-    secondary = CampusGold,
-    onSecondary = MidnightNavy,
-    secondaryContainer = CampusGoldDarkContainer,
-    onSecondaryContainer = CampusGold,
-    tertiary = EmeraldSuccess,
-    onTertiary = MidnightNavy,
-    background = MidnightNavy,
-    onBackground = DarkOnSurface,
-    surface = SlateSurface,
-    onSurface = DarkOnSurface,
-    surfaceVariant = SlateSurfaceVariant,
-    onSurfaceVariant = DarkOnSurfaceVariant,
-    surfaceContainerHigh = SlateSurfaceElevated,
-    outline = DarkOutline,
-    error = CoralError,
-    onError = PureWhite,
-    errorContainer = CoralErrorDarkContainer,
-    onErrorContainer = CoralErrorLightContainer
-)
-
-private val LightColorScheme = lightColorScheme(
-    primary = DeepCyan,
-    onPrimary = PureWhite,
-    primaryContainer = DeepCyanContainer,
-    onPrimaryContainer = UbNavy,
-    secondary = CampusGold,
-    onSecondary = MidnightNavy,
-    secondaryContainer = CampusGoldLightContainer,
-    onSecondaryContainer = MidnightNavy,
-    tertiary = EmeraldSuccess,
-    onTertiary = PureWhite,
-    background = CrispWhite,
-    onBackground = LightOnSurface,
-    surface = PureWhite,
-    onSurface = LightOnSurface,
-    surfaceVariant = LightSurfaceVariant,
-    onSurfaceVariant = LightOnSurfaceVariant,
-    surfaceContainerHigh = LightSurfaceVariant,
-    outline = LightOutline,
-    error = CoralError,
-    onError = PureWhite,
-    errorContainer = CoralErrorLightContainer,
-    onErrorContainer = CoralErrorDarkContainer
 )
 
 @Composable
 fun UBStealthProxyTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit
 ) {
-    val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme
-    val statusColors = StatusColors(
-        active = EmeraldSuccess,
-        connecting = AmberConnecting,
-        error = CoralError,
-        direct = if (darkTheme) ElectricCyan else DeepCyan
-    )
-
-    CompositionLocalProvider(LocalStatusColors provides statusColors) {
-        MaterialTheme(
-            colorScheme = colorScheme,
-            typography = UBStealthTypography,
-            content = content
-        )
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val insetsController = WindowCompat.getInsetsController(window, view)
+            insetsController.isAppearanceLightStatusBars = true
+            insetsController.isAppearanceLightNavigationBars = true
+        }
     }
+
+    MaterialTheme(
+        colorScheme = WarmPeachColorScheme,
+        typography = UBStealthTypography,
+        content = content
+    )
 }

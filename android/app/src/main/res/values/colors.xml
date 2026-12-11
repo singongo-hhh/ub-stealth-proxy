@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ub_navy">#0B132B</color>
-    <color name="ub_cyan">#00B4D8</color>
-    <color name="ub_gold">#FFB703</color>
+    <color name="ic_launcher_background">#FFF5EB</color>
+    <color name="warm_peach_top">#FFF5EB</color>
+    <color name="warm_peach_mid">#FDE6CE</color>
+    <color name="warm_app_bg">#FAF7F4</color>
+    <color name="vibrant_orange">#EE8B2E</color>
+    <color name="deep_orange">#EA580C</color>
+    <color name="warm_ink">#1C1917</color>
+    <color name="charcoal_dark">#1A1918</color>
 </resources>
