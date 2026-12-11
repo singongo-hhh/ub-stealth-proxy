@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.UBStealthProxy" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/ub_navy</item>
+        <item name="colorSecondary">@color/ub_gold</item>
+        <item name="android:statusBarColor">@color/ub_navy</item>
+    </style>
+</resources>
