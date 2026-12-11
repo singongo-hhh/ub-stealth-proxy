@@ -73,6 +73,35 @@ func TestInjectSocks5Config(t *testing.T) {
 	}
 }
 
+func TestInjectHTTPConfig(t *testing.T) {
+	out, err := InjectHTTPConfig([]byte(sampleValidConf), "")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(out, "[http]\nBindAddress = 127.0.0.1:18081\n") {
+		t.Fatalf("injected config missing default [http] section:\n%s", out)
+	}
+	if !strings.Contains(out, "# Konfigurasi uji dummy") {
+		t.Fatalf("expected comments to be preserved:\n%s", out)
+	}
+
+	withExistingHTTP := sampleValidConf + "\n[HTTP]\nBindAddress = 127.0.0.1:8888\n"
+	replaced, err := InjectHTTPConfig([]byte(withExistingHTTP), "127.0.0.1:18082")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(replaced, "127.0.0.1:8888") {
+		t.Fatalf("old HTTP bind should be stripped:\n%s", replaced)
+	}
+	if strings.Count(strings.ToLower(replaced), "[http]") != 1 || !strings.Contains(replaced, "[http]\nBindAddress = 127.0.0.1:18082") {
+		t.Fatalf("expected exactly one new [http] section:\n%s", replaced)
+	}
+
+	if _, err := InjectHTTPConfig([]byte("[Interface]\nPrivateKey = x\n"), DefaultHTTPBindAddr); !errors.Is(err, ErrMissingPeer) {
+		t.Fatalf("expected ErrMissingPeer, got %v", err)
+	}
+}
+
 func TestResolveConfigPriority(t *testing.T) {
 	tmp := t.TempDir()
 	workDir := filepath.Join(tmp, "work")

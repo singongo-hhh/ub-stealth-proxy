@@ -6,7 +6,10 @@ import (
 	"strings"
 )
 
-const DefaultSocks5BindAddr = "127.0.0.1:10808"
+const (
+	DefaultSocks5BindAddr = "127.0.0.1:10808"
+	DefaultHTTPBindAddr   = "127.0.0.1:18081"
+)
 
 var (
 	ErrEmptyConfig       = errors.New("konfigurasi WireGuard kosong")
@@ -99,33 +102,45 @@ func ValidateWireGuardConfig(raw []byte) error {
 // with any existing [Socks5] section replaced by a [Socks5] section binding bindAddr.
 // The original .conf file on disk is never modified.
 func InjectSocks5Config(raw []byte, bindAddr string) (string, error) {
+	return injectBindSection(raw, "Socks5", bindAddr, DefaultSocks5BindAddr)
+}
+
+// InjectHTTPConfig validates the WireGuard config and returns an in-memory copy
+// with any existing [http] section replaced by a [http] section binding bindAddr.
+// The original .conf file on disk is never modified.
+func InjectHTTPConfig(raw []byte, bindAddr string) (string, error) {
+	return injectBindSection(raw, "http", bindAddr, DefaultHTTPBindAddr)
+}
+
+func injectBindSection(raw []byte, sectionHeader string, bindAddr string, defaultAddr string) (string, error) {
 	if err := ValidateWireGuardConfig(raw); err != nil {
 		return "", err
 	}
 	if strings.TrimSpace(bindAddr) == "" {
-		bindAddr = DefaultSocks5BindAddr
+		bindAddr = defaultAddr
 	}
 
+	targetSection := strings.ToLower(sectionHeader)
 	normalized := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	lines := strings.Split(normalized, "\n")
 	filtered := make([]string, 0, len(lines)+4)
 
-	inSocks5 := false
+	inTarget := false
 	for _, line := range lines {
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
 			sec := strings.ToLower(strings.TrimSpace(trimmed[1 : len(trimmed)-1]))
-			inSocks5 = sec == "socks5"
-			if inSocks5 {
+			inTarget = sec == targetSection
+			if inTarget {
 				continue
 			}
 		}
-		if inSocks5 {
+		if inTarget {
 			continue
 		}
 		filtered = append(filtered, line)
 	}
 
 	body := strings.TrimRight(strings.Join(filtered, "\n"), "\n")
-	return fmt.Sprintf("%s\n\n[Socks5]\nBindAddress = %s\n", body, bindAddr), nil
+	return fmt.Sprintf("%s\n\n[%s]\nBindAddress = %s\n", body, sectionHeader, bindAddr), nil
 }

@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/go-ini/ini"
 	"github.com/things-go/go-socks5"
@@ -98,6 +99,71 @@ func (m *Manager) Reload(confPath string) error {
 	return m.Start(confPath)
 }
 
+// StartHTTP reads confPath, injects [http] strictly in memory, starts the userspace
+// WireGuard device via wireproxy, spawns the local HTTP proxy on listenAddr, and
+// waits until listenAddr is accepting TCP connections.
+func (m *Manager) StartHTTP(confPath string, listenAddr string) error {
+	if listenAddr == "" {
+		listenAddr = config.DefaultHTTPBindAddr
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.vt != nil || m.listener != nil {
+		m.stopLocked()
+	}
+
+	raw, err := os.ReadFile(confPath)
+	if err != nil {
+		return fmt.Errorf("gagal membaca file config %q: %w", confPath, err)
+	}
+
+	injected, err := config.InjectHTTPConfig(raw, listenAddr)
+	if err != nil {
+		return fmt.Errorf("konfigurasi WireGuard tidak valid: %w", err)
+	}
+
+	httpRoutine := &wireproxy.HTTPConfig{BindAddress: listenAddr}
+	wpCfg, err := parseInMemoryConfigWithRoutine(injected, httpRoutine)
+	if err != nil {
+		return fmt.Errorf("gagal mem-parsing konfigurasi wireproxy: %w", err)
+	}
+
+	vt, err := wireproxy.StartWireguard(wpCfg, 0)
+	if err != nil {
+		return fmt.Errorf("gagal memulai userspace WireGuard: %w", err)
+	}
+
+	if len(wpCfg.Device.CheckAlive) > 0 {
+		vt.StartPingIPs()
+	}
+
+	go httpRoutine.SpawnRoutine(vt)
+
+	if err := waitForPortReady(listenAddr, 5*time.Second); err != nil {
+		vt.Dev.Close()
+		return err
+	}
+
+	m.vt = vt
+	m.confPath = confPath
+	return nil
+}
+
+func waitForPortReady(addr string, timeout time.Duration) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			return nil
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	return fmt.Errorf("timeout menunggu HTTP proxy siap di %s", addr)
+}
+
 // Stop closes the local SOCKS5 listener and shuts down the userspace WireGuard device.
 func (m *Manager) Stop() {
 	m.mu.Lock()
@@ -131,6 +197,10 @@ func (m *Manager) stopLocked() {
 }
 
 func parseInMemoryConfig(injectedINI string, socksAddr string) (*wireproxy.Configuration, error) {
+	return parseInMemoryConfigWithRoutine(injectedINI, &wireproxy.Socks5Config{BindAddress: socksAddr})
+}
+
+func parseInMemoryConfigWithRoutine(injectedINI string, routine wireproxy.RoutineSpawner) (*wireproxy.Configuration, error) {
 	iniOpt := ini.LoadOptions{
 		Insensitive:            true,
 		AllowShadows:           true,
@@ -157,7 +227,7 @@ func parseInMemoryConfig(injectedINI string, socksAddr string) (*wireproxy.Confi
 
 	return &wireproxy.Configuration{
 		Device:   device,
-		Routines: []wireproxy.RoutineSpawner{&wireproxy.Socks5Config{BindAddress: socksAddr}},
+		Routines: []wireproxy.RoutineSpawner{routine},
 		Resolve:  resolve,
 	}, nil
 }
