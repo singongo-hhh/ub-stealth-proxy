@@ -1,16 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">UB Stealth Browser</string>
-    <string name="welcome_subtitle">Browser kuliah UB berbasis WireGuard userspace tanpa ikon VPN</string>
-    <string name="guide_title">Cara Mengambil File .conf dari vpn.ub.ac.id</string>
-    <string name="guide_steps">1. Buka https://vpn.ub.ac.id dan login SSO UB.\n2. Buat konfigurasi manual WireGuard (UDP).\n3. Unduh file .conf (berlaku 30 hari).\n4. Tekan tombol di bawah untuk mengimpornya.</string>
-    <string name="btn_import_conf">Import File .conf (WireGuard)</string>
-    <string name="hint_url">https://brone.ub.ac.id</string>
-    <string name="btn_refresh">Refresh</string>
-    <string name="btn_change_conf">Ganti .conf</string>
-    <string name="shortcut_brone">Brone</string>
-    <string name="shortcut_siam">SIAM</string>
-    <string name="shortcut_gapura">Gapura</string>
     <string name="err_invalid_conf">File .conf WireGuard tidak valid</string>
     <string name="err_proxy_override_unsupported">WebView perangkat tidak mendukung ProxyOverride</string>
     <string name="download_in_progress">Mengunduh berkas dari UB</string>

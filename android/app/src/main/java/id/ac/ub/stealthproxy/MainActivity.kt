@@ -1,42 +1,57 @@
 package id.ac.ub.stealthproxy
 
-import android.annotation.SuppressLint
-import android.app.DownloadManager
 import android.content.Intent
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
-import android.view.View
-import android.view.inputmethod.EditorInfo
-import android.webkit.CookieManager
-import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
-import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
 import androidx.webkit.WebViewFeature
-import id.ac.ub.stealthproxy.databinding.ActivityMainBinding
+import id.ac.ub.stealthproxy.ui.BrowserScreen
+import id.ac.ub.stealthproxy.ui.ConfigSetupScreen
+import id.ac.ub.stealthproxy.ui.OnboardingScreen
+import id.ac.ub.stealthproxy.ui.URL_BRONE
+import id.ac.ub.stealthproxy.ui.URL_VPN_PORTAL
+import id.ac.ub.stealthproxy.ui.theme.UBStealthProxyTheme
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import java.util.concurrent.Executor
 
-class MainActivity : AppCompatActivity() {
+private enum class AppRoute {
+    Onboarding,
+    ConfigSetup,
+    Browser
+}
 
-    private lateinit var binding: ActivityMainBinding
+class MainActivity : ComponentActivity() {
+
     private lateinit var tunnelManager: TunnelManager
 
+    private val prefs by lazy {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+    }
+
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
-    private var proxyConfigured = false
-    private var initialPageLoaded = false
+
+    private var currentRoute by mutableStateOf(AppRoute.Onboarding)
+    private var hasConfigState by mutableStateOf(false)
+    private var setupErrorMessage by mutableStateOf<String?>(null)
+    private var browserInitialUrl by mutableStateOf(URL_BRONE)
+    private var browserSessionId by mutableIntStateOf(0)
 
     private val openConfLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -45,15 +60,26 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             tunnelManager.saveConfigFromUri(uri)
                 .onSuccess {
-                    showBrowserMode()
-                    startTunnelAndLoad()
+                    val hadConfigBefore = hasConfigState
+                    hasConfigState = true
+                    setupErrorMessage = null
+
+                    if (currentRoute != AppRoute.Browser || !hadConfigBefore) {
+                        browserInitialUrl = URL_BRONE
+                        browserSessionId++
+                        currentRoute = AppRoute.Browser
+                    }
+
+                    if (tunnelManager.state.value is TunnelState.Idle) {
+                        tunnelManager.start()
+                    } else {
+                        tunnelManager.reconnect()
+                    }
                 }
                 .onFailure { err ->
-                    Toast.makeText(
-                        this@MainActivity,
-                        err.message ?: getString(R.string.err_invalid_conf),
-                        Toast.LENGTH_LONG
-                    ).show()
+                    val message = err.message ?: getString(R.string.err_invalid_conf)
+                    setupErrorMessage = message
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_LONG).show()
                 }
         }
     }
@@ -74,234 +100,144 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        binding = ActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
 
-        tunnelManager = TunnelManager(this)
-        setupWebView()
-        setupListeners()
-        setupBackNavigation()
+        tunnelManager = TunnelManager(applicationContext)
+        hasConfigState = tunnelManager.hasConfig()
+        val onboardingDone = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
 
-        if (tunnelManager.hasConfig()) {
-            showBrowserMode()
-            startTunnelAndLoad()
-        } else {
-            showWelcomeMode()
-        }
-    }
-
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun setupWebView() {
-        val cookieManager = CookieManager.getInstance()
-        cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(binding.webView, true)
-
-        binding.webView.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            allowFileAccess = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            builtInZoomControls = true
-            displayZoomControls = false
-            userAgentString = userAgentString.replace("; wv", "")
+        currentRoute = when {
+            !onboardingDone -> AppRoute.Onboarding
+            !hasConfigState -> AppRoute.ConfigSetup
+            else -> AppRoute.Browser
         }
 
-        binding.webView.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(
-                view: WebView?,
-                request: WebResourceRequest?
-            ): Boolean = false
-
-            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                if (!url.isNullOrBlank()) {
-                    binding.etUrl.setText(url)
-                }
-                binding.progressBar.visibility = View.VISIBLE
-            }
-
-            override fun onPageFinished(view: WebView?, url: String?) {
-                super.onPageFinished(view, url)
-                binding.progressBar.visibility = View.GONE
-            }
-        }
-
-        binding.webView.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                binding.progressBar.progress = newProgress
-                binding.progressBar.visibility = if (newProgress < 100) View.VISIBLE else View.GONE
-            }
-
-            override fun onShowFileChooser(
-                webView: WebView?,
-                filePathCallback: ValueCallback<Array<Uri>>?,
-                fileChooserParams: FileChooserParams?
-            ): Boolean {
-                fileUploadCallback?.onReceiveValue(null)
-                fileUploadCallback = filePathCallback
-                val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                }
-                return try {
-                    webFileChooserLauncher.launch(intent)
-                    true
-                } catch (_: Exception) {
-                    fileUploadCallback = null
-                    false
-                }
-            }
-        }
-
-        binding.webView.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            runCatching {
-                val request = DownloadManager.Request(Uri.parse(url))
-                val cookies = CookieManager.getInstance().getCookie(url)
-                if (!cookies.isNullOrEmpty()) {
-                    request.addRequestHeader("Cookie", cookies)
-                }
-                request.addRequestHeader("User-Agent", userAgent)
-                val filename = URLUtil.guessFileName(url, contentDisposition, mimeType)
-                request.setTitle(filename)
-                request.setDescription(getString(R.string.download_in_progress))
-                request.setNotificationVisibility(
-                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED
-                )
-                request.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, filename)
-                val dm = getSystemService(DOWNLOAD_SERVICE) as DownloadManager
-                dm.enqueue(request)
-                Toast.makeText(this, getString(R.string.downloading_file, filename), Toast.LENGTH_SHORT).show()
-            }.onFailure {
-                Toast.makeText(this, getString(R.string.err_download_failed), Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    private fun setupListeners() {
-        binding.btnImportConf.setOnClickListener {
-            openConfLauncher.launch(arrayOf("*/*"))
-        }
-        binding.btnChangeConf.setOnClickListener {
-            openConfLauncher.launch(arrayOf("*/*"))
-        }
-        binding.btnRefresh.setOnClickListener {
-            binding.webView.reload()
-        }
-        binding.etUrl.setOnEditorActionListener { _, actionId, _ ->
-            if (actionId == EditorInfo.IME_ACTION_GO || actionId == EditorInfo.IME_ACTION_DONE) {
-                navigateTo(binding.etUrl.text?.toString().orEmpty())
-                true
-            } else {
-                false
-            }
-        }
-        binding.chipBrone.setOnClickListener { navigateTo(URL_BRONE) }
-        binding.chipSiam.setOnClickListener { navigateTo(URL_SIAM) }
-        binding.chipGapura.setOnClickListener { navigateTo(URL_GAPURA) }
-    }
-
-    private fun setupBackNavigation() {
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (binding.browserContainer.visibility == View.VISIBLE && binding.webView.canGoBack()) {
-                    binding.webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
-    }
-
-    private fun showWelcomeMode() {
-        binding.welcomeContainer.visibility = View.VISIBLE
-        binding.browserContainer.visibility = View.GONE
-    }
-
-    private fun showBrowserMode() {
-        binding.welcomeContainer.visibility = View.GONE
-        binding.browserContainer.visibility = View.VISIBLE
-    }
-
-    private fun startTunnelAndLoad() {
-        configureWebViewProxy {
+        if (hasConfigState && currentRoute == AppRoute.Browser) {
             lifecycleScope.launch {
-                tunnelManager.start(TunnelManager.DEFAULT_LISTEN_ADDR) { state, message ->
-                    updateTunnelStatusUI(state, message)
-                    if (state == TunnelManager.State.CONNECTED && !initialPageLoaded) {
-                        initialPageLoaded = true
-                        navigateTo(URL_BRONE)
+                tunnelManager.start()
+            }
+        }
+
+        setContent {
+            UBStealthProxyTheme {
+                val tunnelState by tunnelManager.state.collectAsState()
+
+                when (currentRoute) {
+                    AppRoute.Onboarding -> {
+                        OnboardingScreen(
+                            onFinish = {
+                                markOnboardingDone()
+                                if (hasConfigState) {
+                                    browserInitialUrl = URL_BRONE
+                                    currentRoute = AppRoute.Browser
+                                    if (tunnelState is TunnelState.Idle) {
+                                        lifecycleScope.launch { tunnelManager.start() }
+                                    }
+                                } else {
+                                    currentRoute = AppRoute.ConfigSetup
+                                }
+                            },
+                            onOpenVpnPortal = {
+                                markOnboardingDone()
+                                openVpnPortalInDirectMode()
+                            }
+                        )
+                    }
+
+                    AppRoute.ConfigSetup -> {
+                        ConfigSetupScreen(
+                            errorMessage = setupErrorMessage,
+                            onPickConfig = {
+                                openConfLauncher.launch(arrayOf("*/*"))
+                            },
+                            onOpenVpnPortal = {
+                                openVpnPortalInDirectMode()
+                            },
+                            onOpenTutorial = {
+                                currentRoute = AppRoute.Onboarding
+                            }
+                        )
+                    }
+
+                    AppRoute.Browser -> {
+                        key(browserSessionId) {
+                            BrowserScreen(
+                                tunnelState = tunnelState,
+                                hasConfig = hasConfigState,
+                                initialUrl = browserInitialUrl,
+                                onPickConfig = {
+                                    openConfLauncher.launch(arrayOf("*/*"))
+                                },
+                                onReconnect = {
+                                    lifecycleScope.launch {
+                                        tunnelManager.reconnect()
+                                    }
+                                },
+                                onOpenTutorial = {
+                                    currentRoute = AppRoute.Onboarding
+                                },
+                                onShowFileChooser = { callback, params ->
+                                    launchWebFileChooser(callback, params)
+                                },
+                                onBackToSetup = {
+                                    currentRoute = AppRoute.ConfigSetup
+                                }
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
-    private fun configureWebViewProxy(onDone: () -> Unit) {
-        if (proxyConfigured) {
-            onDone()
-            return
-        }
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            Toast.makeText(this, getString(R.string.err_proxy_override_unsupported), Toast.LENGTH_LONG).show()
-            onDone()
-            return
-        }
-
-        val proxyConfig = ProxyConfig.Builder()
-            .addProxyRule("http://${TunnelManager.DEFAULT_LISTEN_ADDR}")
-            .addBypassRule("<local>")
-            .build()
-
-        val mainExecutor: Executor = ContextCompat.getMainExecutor(this)
-        ProxyController.getInstance().setProxyOverride(proxyConfig, mainExecutor) {
-            proxyConfigured = true
-            onDone()
-        }
+    private fun markOnboardingDone() {
+        prefs.edit().putBoolean(KEY_ONBOARDING_DONE, true).apply()
     }
 
-    private fun updateTunnelStatusUI(state: TunnelManager.State, message: String?) {
-        val colorRes = when (state) {
-            TunnelManager.State.CONNECTED -> R.color.status_connected
-            TunnelManager.State.CONNECTING -> R.color.status_connecting
-            TunnelManager.State.ERROR, TunnelManager.State.DISCONNECTED -> R.color.status_error
-        }
-        binding.statusDot.background.setTint(ContextCompat.getColor(this, colorRes))
-
-        if (state == TunnelManager.State.ERROR && !message.isNullOrBlank()) {
-            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-        }
+    private fun openVpnPortalInDirectMode() {
+        browserInitialUrl = URL_VPN_PORTAL
+        browserSessionId++
+        currentRoute = AppRoute.Browser
     }
 
-    private fun navigateTo(rawUrl: String) {
-        val trimmed = rawUrl.trim()
-        if (trimmed.isEmpty()) return
-        val normalized = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
-            trimmed
-        } else {
-            "https://$trimmed"
+    private fun launchWebFileChooser(
+        filePathCallback: ValueCallback<Array<Uri>>?,
+        fileChooserParams: WebChromeClient.FileChooserParams?
+    ): Boolean {
+        fileUploadCallback?.onReceiveValue(null)
+        fileUploadCallback = filePathCallback
+        val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
         }
-        binding.etUrl.setText(normalized)
-        binding.webView.loadUrl(normalized)
+        return try {
+            webFileChooserLauncher.launch(intent)
+            true
+        } catch (_: Exception) {
+            fileUploadCallback = null
+            false
+        }
     }
 
     override fun onDestroy() {
-        tunnelManager.stop()
-        if (proxyConfigured && WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
-            runCatching {
-                ProxyController.getInstance().clearProxyOverride(
-                    ContextCompat.getMainExecutor(this)
-                ) {}
+        if (isFinishing) {
+            CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+                tunnelManager.stop()
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+                runCatching {
+                    ProxyController.getInstance().clearProxyOverride(
+                        ContextCompat.getMainExecutor(this)
+                    ) {}
+                }
             }
         }
         super.onDestroy()
     }
 
     companion object {
-        private const val URL_BRONE = "https://brone.ub.ac.id"
-        private const val URL_SIAM = "https://siam.ub.ac.id"
-        private const val URL_GAPURA = "https://gapura.ub.ac.id"
+        private const val PREFS_NAME = "ub_stealth_prefs"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
     }
 }

@@ -2,37 +2,35 @@ package id.ac.ub.stealthproxy
 
 import android.content.Context
 import android.net.Uri
-import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
 import java.io.File
-import java.io.InputStreamReader
 import java.net.InetAddress
+
+sealed interface TunnelState {
+    data object Idle : TunnelState
+    data object Connecting : TunnelState
+    data object Connected : TunnelState
+    data class Error(val message: String) : TunnelState
+}
 
 class TunnelManager(private val context: Context) {
 
-    enum class State {
-        DISCONNECTED,
-        CONNECTING,
-        CONNECTED,
-        ERROR
-    }
-
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeConfFile = File(context.filesDir, "active.conf")
     private val runtimeConfFile = File(context.filesDir, "runtime.conf")
+    private val mutex = Mutex()
+
+    private val _state = MutableStateFlow<TunnelState>(TunnelState.Idle)
+    val state: StateFlow<TunnelState> = _state.asStateFlow()
 
     @Volatile
-    private var process: Process? = null
-
-    @Volatile
-    private var stopping = false
-
-    private var readerJob: Job? = null
+    private var lastListenAddr: String = DEFAULT_LISTEN_ADDR
 
     fun hasConfig(): Boolean = activeConfFile.exists() && activeConfFile.length() > 0L
 
@@ -51,99 +49,70 @@ class TunnelManager(private val context: Context) {
         }
     }
 
-    suspend fun start(
-        listenAddr: String = DEFAULT_LISTEN_ADDR,
-        onStateChanged: (State, String?) -> Unit
-    ) {
-        stop()
-        stopping = false
-        withContext(Dispatchers.Main) {
-            onStateChanged(State.CONNECTING, null)
-        }
-
-        val prepResult = runCatching {
-            prepareRuntimeConfig()
-            val binary = File(context.applicationInfo.nativeLibraryDir, "libwireproxy.so")
-            require(binary.exists()) {
-                "Binary userspace libwireproxy.so tidak ditemukan di ${binary.parent}"
-            }
-            if (!binary.canExecute()) {
-                binary.setExecutable(true, true)
-            }
-            binary
-        }
-
-        val binary = prepResult.getOrElse { err ->
-            withContext(Dispatchers.Main) {
-                onStateChanged(State.ERROR, err.message ?: "Gagal menyiapkan konfigurasi")
-            }
-            return
-        }
-
-        readerJob = scope.launch {
-            try {
-                val pb = ProcessBuilder(
-                    binary.absolutePath,
-                    "-config",
-                    runtimeConfFile.absolutePath,
-                    "-listen",
-                    listenAddr
-                )
-                pb.redirectErrorStream(true)
-                val proc = pb.start()
-                process = proc
-
-                var markedReady = false
-                val lastLines = ArrayDeque<String>(6)
-                BufferedReader(InputStreamReader(proc.inputStream)).use { reader ->
-                    while (true) {
-                        val line = reader.readLine() ?: break
-                        if (line.trim() == "READY") {
-                            markedReady = true
-                            withContext(Dispatchers.Main) {
-                                onStateChanged(State.CONNECTED, null)
-                            }
-                        } else {
-                            if (lastLines.size >= 6) lastLines.removeFirst()
-                            lastLines.addLast(line)
-                        }
-                    }
-                }
-
-                val exitCode = proc.waitFor()
-                if (!stopping) {
-                    val detail = lastLines.lastOrNull()
-                        ?: if (markedReady) "Tunnel berhenti (exit $exitCode)" else "Gagal terhubung (exit $exitCode)"
-                    withContext(Dispatchers.Main) {
-                        onStateChanged(State.ERROR, detail)
-                    }
-                }
-            } catch (e: Exception) {
-                if (!stopping) {
-                    withContext(Dispatchers.Main) {
-                        onStateChanged(State.ERROR, e.message ?: "Gagal menjalankan daemon")
-                    }
-                }
+    suspend fun start(listenAddr: String = DEFAULT_LISTEN_ADDR) {
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                startLocked(listenAddr)
             }
         }
     }
 
-    fun stop() {
-        stopping = true
-        readerJob?.cancel()
-        readerJob = null
-        val proc = process
-        process = null
-        if (proc != null) {
-            runCatching {
-                proc.destroy()
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                    if (!proc.waitFor(1, java.util.concurrent.TimeUnit.SECONDS)) {
-                        proc.destroyForcibly()
-                    }
-                }
+    suspend fun stop() {
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                stopLocked()
             }
         }
+    }
+
+    suspend fun reconnect() {
+        withContext(Dispatchers.IO) {
+            mutex.withLock {
+                val targetAddr = lastListenAddr
+                stopLocked()
+                startLocked(targetAddr)
+            }
+        }
+    }
+
+    private suspend fun startLocked(listenAddr: String) {
+        val effectiveAddr = listenAddr.ifBlank { DEFAULT_LISTEN_ADDR }
+        lastListenAddr = effectiveAddr
+
+        val nativeErr = loadError
+        if (nativeErr != null) {
+            _state.value = TunnelState.Error(nativeErr)
+            return
+        }
+
+        if (!hasConfig()) {
+            _state.value = TunnelState.Error("File konfigurasi WireGuard belum dipilih")
+            return
+        }
+
+        _state.value = TunnelState.Connecting
+
+        try {
+            runCatching { nativeStopTunnel() }
+            val runtimeFile = prepareRuntimeConfig()
+            val errMsg = nativeStartTunnel(runtimeFile.absolutePath, effectiveAddr)
+            if (errMsg.isNotEmpty()) {
+                _state.value = TunnelState.Error(errMsg)
+            } else {
+                _state.value = TunnelState.Connected
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            _state.value = TunnelState.Error(e.message ?: "Gagal menjalankan tunnel WireGuard")
+        }
+    }
+
+    private fun stopLocked() {
+        if (loadError == null) {
+            runCatching { nativeStopTunnel() }
+        }
+        _state.value = TunnelState.Idle
     }
 
     private suspend fun prepareRuntimeConfig(): File = withContext(Dispatchers.IO) {
@@ -190,7 +159,20 @@ class TunnelManager(private val context: Context) {
         return endpoint.substring(0, colonIdx) to endpoint.substring(colonIdx + 1)
     }
 
+    private external fun nativeStartTunnel(confPath: String, listenAddr: String): String
+    private external fun nativeStopTunnel()
+
     companion object {
         const val DEFAULT_LISTEN_ADDR = "127.0.0.1:18081"
+
+        private var loadError: String? = null
+
+        init {
+            try {
+                System.loadLibrary("wireproxy")
+            } catch (e: UnsatisfiedLinkError) {
+                loadError = e.message ?: "Gagal memuat native library libwireproxy.so"
+            }
+        }
     }
 }

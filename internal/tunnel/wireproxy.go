@@ -1,9 +1,11 @@
 package tunnel
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
+	"net/http"
 	"os"
 	"sync"
 	"time"
@@ -16,11 +18,12 @@ import (
 	"github.com/singongo-hhh/ub-stealth-proxy/internal/config"
 )
 
-// Manager owns the active userspace WireGuard VirtualTun and its local SOCKS5 listener.
+// Manager owns the active userspace WireGuard VirtualTun and its local proxy listener.
 type Manager struct {
 	mu        sync.Mutex
 	vt        *wireproxy.VirtualTun
 	listener  net.Listener
+	httpSrv   *http.Server
 	socksAddr string
 	confPath  string
 }
@@ -39,7 +42,7 @@ func (m *Manager) Start(confPath string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.vt != nil || m.listener != nil {
+	if m.vt != nil || m.listener != nil || m.httpSrv != nil {
 		m.stopLocked()
 	}
 
@@ -100,8 +103,8 @@ func (m *Manager) Reload(confPath string) error {
 }
 
 // StartHTTP reads confPath, injects [http] strictly in memory, starts the userspace
-// WireGuard device via wireproxy, spawns the local HTTP proxy on listenAddr, and
-// waits until listenAddr is accepting TCP connections.
+// WireGuard device via wireproxy, binds listenAddr directly, and serves HTTP/CONNECT
+// proxy traffic through the WireGuard tunnel.
 func (m *Manager) StartHTTP(confPath string, listenAddr string) error {
 	if listenAddr == "" {
 		listenAddr = config.DefaultHTTPBindAddr
@@ -110,7 +113,7 @@ func (m *Manager) StartHTTP(confPath string, listenAddr string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.vt != nil || m.listener != nil {
+	if m.vt != nil || m.listener != nil || m.httpSrv != nil {
 		m.stopLocked()
 	}
 
@@ -124,8 +127,7 @@ func (m *Manager) StartHTTP(confPath string, listenAddr string) error {
 		return fmt.Errorf("konfigurasi WireGuard tidak valid: %w", err)
 	}
 
-	httpRoutine := &wireproxy.HTTPConfig{BindAddress: listenAddr}
-	wpCfg, err := parseInMemoryConfigWithRoutine(injected, httpRoutine)
+	wpCfg, err := parseInMemoryConfigWithRoutine(injected, &wireproxy.HTTPConfig{BindAddress: listenAddr})
 	if err != nil {
 		return fmt.Errorf("gagal mem-parsing konfigurasi wireproxy: %w", err)
 	}
@@ -139,32 +141,27 @@ func (m *Manager) StartHTTP(confPath string, listenAddr string) error {
 		vt.StartPingIPs()
 	}
 
-	go httpRoutine.SpawnRoutine(vt)
-
-	if err := waitForPortReady(listenAddr, 5*time.Second); err != nil {
+	ln, err := net.Listen("tcp", listenAddr)
+	if err != nil {
 		vt.Dev.Close()
-		return err
+		return fmt.Errorf("gagal membuka listener HTTP proxy di %s: %w", listenAddr, err)
 	}
 
+	httpSrv := newHTTPProxyServer(vt.Tnet.DialContext)
+	go func(s *http.Server, l net.Listener) {
+		if serveErr := s.Serve(l); serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) && !errors.Is(serveErr, net.ErrClosed) {
+			_ = serveErr
+		}
+	}(httpSrv, ln)
+
 	m.vt = vt
+	m.listener = ln
+	m.httpSrv = httpSrv
 	m.confPath = confPath
 	return nil
 }
 
-func waitForPortReady(addr string, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	for time.Now().Before(deadline) {
-		conn, err := net.DialTimeout("tcp", addr, 100*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
-			return nil
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	return fmt.Errorf("timeout menunggu HTTP proxy siap di %s", addr)
-}
-
-// Stop closes the local SOCKS5 listener and shuts down the userspace WireGuard device.
+// Stop closes the local proxy server/listener and shuts down the userspace WireGuard device.
 func (m *Manager) Stop() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -186,12 +183,21 @@ func (m *Manager) ConfigPath() string {
 }
 
 func (m *Manager) stopLocked() {
+	if m.httpSrv != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		_ = m.httpSrv.Shutdown(ctx)
+		cancel()
+		_ = m.httpSrv.Close()
+		m.httpSrv = nil
+	}
 	if m.listener != nil {
 		_ = m.listener.Close()
 		m.listener = nil
 	}
-	if m.vt != nil && m.vt.Dev != nil {
-		m.vt.Dev.Close()
+	if m.vt != nil {
+		if m.vt.Dev != nil {
+			m.vt.Dev.Close()
+		}
 		m.vt = nil
 	}
 }
