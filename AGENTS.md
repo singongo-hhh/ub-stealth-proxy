@@ -92,3 +92,13 @@ Platform-specific functionality is isolated behind build tags in `internal/confi
    - **Proxy hook:** Configure GNOME (`gsettings set org.gnome.system.proxy mode 'auto'` & `autoconfig-url`), KDE (`kwriteconfig5`/`kwriteconfig6`), and/or print `ALL_PROXY`/`HTTPS_PROXY` export hints for CLI tools.
    - **File picker:** Invoke `zenity --file-selection`, `kdialog --getopenfilename`, or XDG Desktop Portal via D-Bus.
    - **Tray:** `github.com/getlantern/systray` uses AppIndicator/StatusNotifierItem (`CGO_ENABLED=1` or pure-Go D-Bus SNI fork).
+
+---
+
+## Git Commit Convention
+
+Every commit in this repository MUST include the following trailer on the very bottom line (separated by one blank line):
+
+```text
+Co-authored-by: Gemini <gemini-code-assist[bot]@users.noreply.github.com>
+```

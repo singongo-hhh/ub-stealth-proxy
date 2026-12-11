@@ -94,3 +94,9 @@ Aplikasi Android **UB Stealth Browser** dibangun dengan antarmuka **Jetpack Comp
    - **Unduh Langsung dari `vpn.ub.ac.id`:** Masuk dengan akun SSO UB langsung dari dalam aplikasi untuk mengambil konfigurasi `.conf` baru.
 5. Tunggu hingga **status pill** menunjukkan koneksi aktif (hijau), lalu gunakan **omnibox** atau **quick chips** (**Brone**, **SIAM**, **Gapura**, **Jurnal UB**).
 6. Jika masa berlaku config **30 hari** habis, ketuk menu/tombol ganti `.conf` untuk mengimpor atau mengunduh ulang konfigurasi baru.
+
+---
+
+## Credits & Contributors
+- **[@singongo-hhh](https://github.com/singongo-hhh)** — Human API · Orchestrator of the Orchestrator (Visual QA, Asset Bridge & Release Runner)
+- **Gemini** — UI/UX Architecture, Interactive Prototype & Co-Author
